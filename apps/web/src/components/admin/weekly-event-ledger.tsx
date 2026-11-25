@@ -230,9 +230,38 @@ export function WeeklyEventLedger({ eventId }: { eventId: string }) {
                   <li key={row.id} className="rounded-lg border p-3">
                     <p className="text-xs text-muted-foreground">{formatWhen(row.at)}</p>
                     <p className="font-semibold text-[#1a3556] dark:text-foreground">{row.label}</p>
-                    {row.name ? <p className="text-sm text-foreground">{row.name}</p> : null}
                     {row.description ? (
                       <p className="text-xs text-muted-foreground">{row.description}</p>
+                    ) : null}
+                    {row.name ? (
+                      <p className="mt-1 text-sm text-foreground">
+                        Member:{" "}
+                        {row.userId ? (
+                          <Link
+                            href={`/admin/members/${row.userId}`}
+                            className="underline-offset-4 hover:underline"
+                          >
+                            {row.name}
+                          </Link>
+                        ) : (
+                          row.name
+                        )}
+                      </p>
+                    ) : null}
+                    {row.adminUid || row.adminName ? (
+                      <p className="text-sm text-foreground">
+                        Admin:{" "}
+                        {row.adminUid ? (
+                          <Link
+                            href={`/admin/members/${row.adminUid}`}
+                            className="underline-offset-4 hover:underline"
+                          >
+                            {row.adminName ?? "Admin"}
+                          </Link>
+                        ) : (
+                          row.adminName
+                        )}
+                      </p>
                     ) : null}
                     {row.signedAmount != null ? (
                       <p className={`mt-1 text-lg font-semibold tabular-nums ${signedClass(row.signedAmount)}`}>
@@ -250,6 +279,7 @@ export function WeeklyEventLedger({ eventId }: { eventId: string }) {
                       <TableHead>When</TableHead>
                       <TableHead>Action</TableHead>
                       <TableHead>Member</TableHead>
+                      <TableHead>Admin</TableHead>
                       <TableHead className="text-right">Tokens</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -275,6 +305,18 @@ export function WeeklyEventLedger({ eventId }: { eventId: string }) {
                             </Link>
                           ) : (
                             row.name ?? "—"
+                          )}
+                        </TableCell>
+                        <TableCell className="whitespace-normal text-[#1a3556] dark:text-foreground">
+                          {row.adminUid ? (
+                            <Link
+                              href={`/admin/members/${row.adminUid}`}
+                              className="underline-offset-4 hover:underline"
+                            >
+                              {row.adminName ?? "Admin"}
+                            </Link>
+                          ) : (
+                            row.adminName ?? "—"
                           )}
                         </TableCell>
                         <TableCell

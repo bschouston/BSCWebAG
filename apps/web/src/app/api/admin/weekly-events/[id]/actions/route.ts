@@ -138,7 +138,15 @@ export async function POST(
         adminUid: user.uid,
         targetUid: `event:${eventId}`,
         action: "weekly.update_occurrence",
-        meta: { eventId, changes: result.changes.map((c) => c.field) },
+        meta: {
+          eventId,
+          changes: result.changes.map((c) => ({
+            field: c.field,
+            label: c.label,
+            from: c.from,
+            to: c.to,
+          })),
+        },
       });
       const eventAfter = await eventRef.get();
       return NextResponse.json({ ok: true, ...result, event: { id: eventId, ...eventAfter.data() } });

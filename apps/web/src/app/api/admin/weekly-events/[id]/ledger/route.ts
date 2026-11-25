@@ -5,6 +5,7 @@ import {
   AUDIT_ACTION_LABELS,
   TOKEN_KIND_LABELS,
   classifyTokenKind,
+  formatOccurrenceUpdateDescription,
   memberOutcome,
   memberTokenTotals,
   type WeeklyEventLedgerResponse,
@@ -74,19 +75,24 @@ export async function GET(
     action: string;
     at: unknown;
     targetUid: string;
+    adminUid: string | null;
     statusDiffs: StatusDiff[];
+    changes: unknown;
   }[] = [];
   try {
     const auditSnap = await adminDb.collection("adminAudit").where("meta.eventId", "==", eventId).get();
     for (const doc of auditSnap.docs) {
       const data = doc.data();
-      const meta = (data.meta ?? {}) as { statusDiffs?: StatusDiff[] };
+      const meta = (data.meta ?? {}) as { statusDiffs?: StatusDiff[]; changes?: unknown };
+      const adminUid = typeof data.adminUid === "string" && data.adminUid ? data.adminUid : null;
       audits.push({
         id: doc.id,
         action: String(data.action || ""),
         at: data.at,
         targetUid: String(data.targetUid || ""),
+        adminUid,
         statusDiffs: Array.isArray(meta.statusDiffs) ? meta.statusDiffs : [],
+        changes: meta.changes,
       });
     }
   } catch (err) {
@@ -118,6 +124,7 @@ export async function GET(
   }
   for (const audit of audits) {
     if (audit.targetUid && !audit.targetUid.startsWith("event:")) userIds.add(audit.targetUid);
+    if (audit.adminUid) userIds.add(audit.adminUid);
     for (const d of audit.statusDiffs) {
       if (typeof d.userId === "string" && d.userId) userIds.add(d.userId);
     }
@@ -217,6 +224,8 @@ export async function GET(
       label: TOKEN_KIND_LABELS[kind],
       userId: tx.userId || null,
       name: tx.userId ? memberName(users.get(tx.userId)) : null,
+      adminUid: null,
+      adminName: null,
       type: tx.type,
       amount: tx.amount,
       signedAmount: signed,
@@ -227,6 +236,12 @@ export async function GET(
   for (const audit of audits) {
     const at = toIso(audit.at);
     const userId = audit.targetUid.startsWith("event:") ? null : audit.targetUid || null;
+    const adminUid = audit.adminUid;
+    const adminName = adminUid ? memberName(users.get(adminUid)) : null;
+    const description =
+      audit.action === "weekly.update_occurrence"
+        ? formatOccurrenceUpdateDescription(audit.changes)
+        : null;
     activity.push({
       id: `audit:${audit.id}`,
       at,
@@ -235,10 +250,12 @@ export async function GET(
       label: AUDIT_ACTION_LABELS[audit.action] ?? audit.action,
       userId,
       name: userId ? memberName(users.get(userId)) : null,
+      adminUid,
+      adminName,
       type: null,
       amount: null,
       signedAmount: null,
-      description: null,
+      description,
     });
 
     if (audit.action === "weekly.save_attendance") {
@@ -255,6 +272,8 @@ export async function GET(
           label: promoted ? "Promoted to confirmed" : "Moved to waitlist",
           userId: uid || null,
           name: uid ? memberName(users.get(uid)) : null,
+          adminUid,
+          adminName,
           type: null,
           amount: null,
           signedAmount: null,

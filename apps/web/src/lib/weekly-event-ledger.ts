@@ -37,11 +37,40 @@ export type WeeklyLedgerActivity = {
   label: string;
   userId: string | null;
   name: string | null;
+  adminUid: string | null;
+  adminName: string | null;
   type: "CREDIT" | "DEBIT" | null;
   amount: number | null;
   signedAmount: number | null;
   description: string | null;
 };
+
+/** Summarize occurrence update audit meta for Activity subtitle. */
+export function formatOccurrenceUpdateDescription(changes: unknown): string | null {
+  if (!Array.isArray(changes) || changes.length === 0) return null;
+  const parts: string[] = [];
+  for (const raw of changes) {
+    if (typeof raw === "string" && raw.trim()) {
+      parts.push(raw.trim());
+      continue;
+    }
+    if (!raw || typeof raw !== "object") continue;
+    const c = raw as { field?: unknown; label?: unknown; from?: unknown; to?: unknown };
+    const label =
+      (typeof c.label === "string" && c.label.trim()) ||
+      (typeof c.field === "string" && c.field.trim()) ||
+      "";
+    if (!label) continue;
+    const from = typeof c.from === "string" ? c.from : c.from != null ? String(c.from) : "";
+    const to = typeof c.to === "string" ? c.to : c.to != null ? String(c.to) : "";
+    if (from || to) {
+      parts.push(`${label}: ${from || "—"} → ${to || "—"}`);
+    } else {
+      parts.push(label);
+    }
+  }
+  return parts.length ? parts.join(" · ") : null;
+}
 
 export type WeeklyLedgerTotals = {
   attendeesCharged: number;
