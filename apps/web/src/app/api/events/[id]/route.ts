@@ -92,6 +92,9 @@ export async function GET(
             rsvpCancelClosesAt: toIso(data.rsvpCancelClosesAt),
             tokensSettledAt: toIso(data.tokensSettledAt),
         };
+        // Never expose invite secret on the public event API.
+        delete event.registrationInviteToken;
+        event.registrationInviteEnabled = data.registrationInviteEnabled === true;
         if (data.category === "WEEKLY_SPORTS") {
             event.teamsEnabled = Boolean(data.teamsEnabled);
             event.teamsLocked = Boolean(data.teamsLocked);

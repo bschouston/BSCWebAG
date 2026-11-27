@@ -323,6 +323,9 @@ export function DynamicRegistrationForm({
   adminProxy = false,
   adminEventId,
   onAdminProxySuccess,
+  /** Valid reusable invite: open-style registration even when closed/waitlist */
+  inviteBypass = false,
+  inviteToken,
   fieldTypes = DEFAULT_FIELD_TYPES,
 }: {
   formDef: FormMeta;
@@ -338,6 +341,8 @@ export function DynamicRegistrationForm({
   adminProxy?: boolean;
   adminEventId?: string;
   onAdminProxySuccess?: (result: { registrationId: string; sentTo: string | null }) => void;
+  inviteBypass?: boolean;
+  inviteToken?: string;
   fieldTypes?: FieldTypeDefinition[];
 }) {
   const searchParams = useSearchParams();
@@ -401,11 +406,13 @@ export function DynamicRegistrationForm({
 
   const closed =
     !adminProxy &&
+    !inviteBypass &&
     !!registrationsClosedAtIso &&
     Number.isFinite(Date.parse(registrationsClosedAtIso));
   const now = Date.now();
   const afterEnd =
     !adminProxy &&
+    !inviteBypass &&
     !closed &&
     ((registrationDeadline
       ? (() => {
@@ -462,6 +469,7 @@ export function DynamicRegistrationForm({
       const payload: Record<string, unknown> = {
         ...values,
         eventId,
+        ...(inviteBypass && inviteToken ? { invite: inviteToken } : {}),
         // Paid registrations start as drafts; the Stripe webhook confirms them
         // and sends the email after payment succeeds.
         ...(adminProxy
@@ -636,6 +644,12 @@ export function DynamicRegistrationForm({
           registrationFee={!preview ? registrationFee : undefined}
           afterEnd={!preview && !adminProxy && afterEnd}
         />
+        {!preview && inviteBypass ? (
+          <p className="text-sm font-medium text-[#1a3556] dark:text-[#ffd700]">
+            You are registering with an invite link. This completes a normal registration (not
+            waitlist).
+          </p>
+        ) : null}
         {!preview && !eventId && (
           <p className="text-sm text-destructive">
             This form must be opened with an event link (?eventId=…).

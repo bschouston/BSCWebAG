@@ -190,6 +190,10 @@ export interface SportEvent {
     registrationStart?: Timestamp | null;
     registrationEnd?: Timestamp | null;
     registrationsClosedAt?: Timestamp | null;
+    /** Reusable late-registration invite — unguessable token (admin-only; strip from public APIs). */
+    registrationInviteToken?: string | null;
+    /** When true, `/register/f/...?invite=` bypasses closed/waitlist into normal registration. */
+    registrationInviteEnabled?: boolean;
     customSignupUrl?: string | null;
     /** "dynamic" when the event uses a registration form template. */
     registrationFormType?: string | null;

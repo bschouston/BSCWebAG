@@ -19,6 +19,7 @@ import {
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { RegistrationCsvExportButton } from "@/components/admin/registration-csv-export-button";
+import { RegistrationInviteControls } from "@/components/admin/registration-invite-controls";
 import type { RegistrationFormField, RegistrationFormSection } from "@/lib/registration-forms/types";
 
 type PaymentStatus = "pending" | "pending_payment" | "partial" | "paid" | "waitlisted_no_payment";
@@ -653,6 +654,13 @@ function ManageRegistrationsInner() {
                             </Button>
                         </div>
                     </div>
+                    {selectedEventId && selectedHasForm ? (
+                        <RegistrationInviteControls
+                            key={selectedEventId}
+                            eventId={selectedEventId}
+                            className="mt-4"
+                        />
+                    ) : null}
                 </CardContent>
             </Card>
 

@@ -5,6 +5,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { sendRegistrationConfirmation } from "@/lib/email";
 import { confirmationEmailFieldsForEvent } from "@/lib/registration-forms/confirmation-email-fields";
 import { registrationFeeAmount } from "@/lib/registration-fee";
+import { registrationInviteIsValid } from "@/lib/registration-invite";
 
 function coerceToMillis(value: unknown): number {
     if (!value) return Number.NaN;
@@ -93,8 +94,14 @@ export async function POST(
             return NextResponse.json({ error: "Event not found" }, { status: 404 });
         }
 
-        // Admin hard-close: no new registrations allowed
-        if (eventData?.registrationsClosedAt) {
+        const inviteOk = registrationInviteIsValid(eventData, body.invite);
+        // Strip invite from stored registration payload (keep a boolean audit flag instead).
+        const { invite: _invite, ...bodyWithoutInvite } = body as Record<string, unknown> & {
+            invite?: unknown;
+        };
+
+        // Admin hard-close: no new registrations unless a valid enabled invite is presented
+        if (eventData?.registrationsClosedAt && !inviteOk) {
             return NextResponse.json(
                 { error: "Registrations are closed for this event." },
                 { status: 403 }
@@ -103,7 +110,12 @@ export async function POST(
 
         const now = Timestamp.now();
         const regStartMs = coerceToMillis(eventData?.registrationStart);
-        if (!body.registrationId && Number.isFinite(regStartMs) && now.toMillis() < regStartMs) {
+        if (
+            !body.registrationId &&
+            !inviteOk &&
+            Number.isFinite(regStartMs) &&
+            now.toMillis() < regStartMs
+        ) {
             return NextResponse.json(
                 { error: "Registration has not opened yet for this event." },
                 { status: 403 }
@@ -111,15 +123,19 @@ export async function POST(
         }
 
         const regEndMs = coerceToMillis(eventData?.registrationEnd);
-        const isAfterEnd = Number.isFinite(regEndMs) && regEndMs <= now.toMillis();
+        const isAfterEnd =
+            !inviteOk && Number.isFinite(regEndMs) && regEndMs <= now.toMillis();
 
         const isUpdate = !!body.registrationId;
 
         // Only set status on initial creation. Updates (photo upload, edits) should not overwrite it.
         const baseRegistrationData: Record<string, unknown> = {
-            ...body,
+            ...bodyWithoutInvite,
             registeredAt: FieldValue.serverTimestamp(),
         };
+        if (inviteOk && !isUpdate) {
+            baseRegistrationData.registrationInviteUsed = true;
+        }
 
         if (!isUpdate) {
             // Payment drafts stay unpaid until Stripe webhook confirms — do not mark CONFIRMED yet.

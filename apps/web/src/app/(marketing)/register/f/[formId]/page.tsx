@@ -5,17 +5,18 @@ import { getFieldTypeCatalog } from "@/lib/registration-forms/field-types-server
 import { getRegistrationForm } from "@/lib/registration-forms/server";
 import { DynamicRegistrationForm } from "@/components/forms/dynamic-registration-form";
 import { eventHasRegistrationFees, registrationFeeAmount } from "@/lib/registration-fee";
+import { registrationInviteIsValid } from "@/lib/registration-invite";
 
 export const dynamic = "force-dynamic";
 
 interface Props {
   params: Promise<{ formId: string }>;
-  searchParams: Promise<{ eventId?: string; edit?: string }>;
+  searchParams: Promise<{ eventId?: string; edit?: string; invite?: string }>;
 }
 
 export default async function DynamicRegisterPage({ params, searchParams }: Props) {
   const { formId } = await params;
-  const { eventId } = await searchParams;
+  const { eventId, invite } = await searchParams;
 
   const [form, catalog] = await Promise.all([getRegistrationForm(formId), getFieldTypeCatalog()]);
   if (!form || form.status !== "ACTIVE") notFound();
@@ -26,6 +27,8 @@ export default async function DynamicRegisterPage({ params, searchParams }: Prop
   let registrationEndIso: string | undefined;
   let registrationsClosedAtIso: string | undefined;
   let registrationDeadline: string | undefined;
+  let inviteBypass = false;
+  let inviteToken: string | undefined;
 
   if (eventId) {
     try {
@@ -44,6 +47,10 @@ export default async function DynamicRegisterPage({ params, searchParams }: Prop
         }
         if ((data as any).registrationDeadline) {
           registrationDeadline = String((data as any).registrationDeadline);
+        }
+        if (registrationInviteIsValid(data, invite)) {
+          inviteBypass = true;
+          inviteToken = String(invite).trim();
         }
       }
     } catch {
@@ -69,6 +76,8 @@ export default async function DynamicRegisterPage({ params, searchParams }: Prop
             registrationEndIso={registrationEndIso}
             registrationsClosedAtIso={registrationsClosedAtIso}
             registrationDeadline={registrationDeadline}
+            inviteBypass={inviteBypass}
+            inviteToken={inviteToken}
             fieldTypes={catalog.types}
           />
         </Suspense>

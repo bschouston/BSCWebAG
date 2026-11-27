@@ -23,7 +23,7 @@ function toIso(value: unknown): string | null {
 }
 
 function serializeEvent(docId: string, data: FirebaseFirestore.DocumentData): SportEvent {
-    return {
+    const event = {
         id: docId,
         ...data,
         startTime: toIso(data.startTime),
@@ -36,7 +36,10 @@ function serializeEvent(docId: string, data: FirebaseFirestore.DocumentData): Sp
         rsvpClosesAt: toIso(data.rsvpClosesAt),
         rsvpCancelClosesAt: toIso(data.rsvpCancelClosesAt),
         tokensSettledAt: toIso(data.tokensSettledAt),
-    } as unknown as SportEvent;
+        registrationInviteEnabled: data.registrationInviteEnabled === true,
+    } as unknown as SportEvent & { registrationInviteToken?: unknown };
+    delete event.registrationInviteToken;
+    return event;
 }
 
 function toTimestamp(value: unknown): Timestamp | null {

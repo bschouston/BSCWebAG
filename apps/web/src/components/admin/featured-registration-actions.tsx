@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { RegistrationInviteControls } from "@/components/admin/registration-invite-controls";
 
 export function FeaturedRegistrationActions({
   eventId,
@@ -99,6 +100,16 @@ export function FeaturedRegistrationActions({
             <Link href={`/admin/rsvps?eventId=${eventId}`}>Manage Registrations</Link>
           </Button>
         </div>
+
+        {hasForm ? (
+          <RegistrationInviteControls
+            eventId={eventId}
+            onEnabledChange={(enabled) =>
+              onEventChange({ registrationInviteEnabled: enabled })
+            }
+          />
+        ) : null}
+
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
       </CardContent>
 
@@ -108,7 +119,8 @@ export function FeaturedRegistrationActions({
             <DialogTitle>End registrations?</DialogTitle>
             <DialogDescription>
               New sign-ups will stop and this event will be removed from public listings. Existing
-              registrations are kept.
+              registrations are kept. An enabled player invite link can still accept registrations
+              until you disable it.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
