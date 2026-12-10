@@ -1859,3 +1859,95 @@ export async function sendShopOrderRefundedEmail(params: ShopOrderEmailBase) {
         html,
     });
 }
+
+export async function sendSuperAdminDailyDigestEmail(params: {
+    to: string;
+    name: string;
+    summary: {
+        dateKey: string;
+        dateLabel: string;
+        needsAttention: string[];
+        newMembers: Array<{ name: string; email: string; itsNumber: string }>;
+        weekly: { items: string[] };
+        featured: { items: string[] };
+        tokens: { items: string[] };
+        shop: { items: string[] };
+        billing: { items: string[] };
+        adminActivity: { items: string[] };
+    };
+}) {
+    const s = params.summary;
+    const escapeHtml = (raw: string): string =>
+        raw
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    const bullet = "&bull;";
+    const line = (text: string) =>
+        `<p style="margin:0 0 6px;font-size:14px;color:${brand.text};line-height:1.45;">${text}</p>`;
+    const itemsBody = (items: string[], empty: string) =>
+        items.length === 0
+            ? line(empty)
+            : items.map((t) => line(`${bullet} ${escapeHtml(t)}`)).join("");
+    const section = (title: string, body: string) => `
+      <div style="margin:0 0 22px;">
+        <h3 style="margin:0 0 10px;font-size:15px;font-weight:800;color:${brand.navy};text-transform:uppercase;letter-spacing:0.4px;">${title}</h3>
+        ${body}
+      </div>`;
+
+    const needsBody = itemsBody(s.needsAttention, "No urgent items.");
+
+    const membersBody =
+        s.newMembers.length === 0
+            ? line("No new members.")
+            : s.newMembers
+                  .map((m) =>
+                      line(
+                          `${bullet} ${escapeHtml(m.name)} &mdash; ${escapeHtml(m.email || "(no email)")} &mdash; ITS# ${escapeHtml(m.itsNumber)}`
+                      )
+                  )
+                  .join("");
+
+    const weeklyBody = itemsBody(s.weekly.items, "No weekly RSVP or occurrence activity.");
+    const featuredBody = itemsBody(s.featured.items, "No featured/tournament registration activity.");
+    const tokensBody = itemsBody(s.tokens.items, "No token activity.");
+    const shopBody = itemsBody(s.shop.items, "No shop activity.");
+    const billingBody = itemsBody(s.billing.items, "No billing freezes or updates.");
+    const adminBody = itemsBody(s.adminActivity.items, "No admin audit activity.");
+
+    const html = baseLayout(`
+      <h2 style="margin:0 0 6px;font-size:24px;font-weight:800;color:${brand.navy};text-align:center;">BSC daily summary</h2>
+      <p style="margin:0 0 8px;font-size:15px;color:${brand.muted};text-align:center;">
+        Hi <strong style="color:${brand.text};">${escapeHtml(params.name)}</strong>
+      </p>
+      <p style="margin:0 0 28px;font-size:14px;color:${brand.muted};text-align:center;">
+        ${escapeHtml(s.dateLabel)} (America/Chicago)
+      </p>
+      ${section("Needs attention", needsBody)}
+      ${divider()}
+      ${section(`New members (${s.newMembers.length})`, membersBody)}
+      ${divider()}
+      ${section(`Weekly events (${s.weekly.items.filter((i) => !i.startsWith("…")).length})`, weeklyBody)}
+      ${divider()}
+      ${section(`Featured / tournament (${s.featured.items.filter((i) => !i.startsWith("…")).length})`, featuredBody)}
+      ${divider()}
+      ${section(`Tokens &amp; wallet (${s.tokens.items.filter((i) => !i.startsWith("…")).length})`, tokensBody)}
+      ${divider()}
+      ${section(`Shop (${s.shop.items.filter((i) => !i.startsWith("…")).length})`, shopBody)}
+      ${divider()}
+      ${section(`Billing (${s.billing.items.filter((i) => !i.startsWith("…")).length})`, billingBody)}
+      ${divider()}
+      ${section(`Admin activity (${s.adminActivity.items.filter((i) => !i.startsWith("…")).length})`, adminBody)}
+      ${ctaButtonRow([
+          { href: `${SITE_URL()}/super-admin`, label: "Super Admin" },
+          { href: `${SITE_URL()}/admin/events`, label: "Manage Events" },
+      ])}
+    `);
+
+    return sendEmail({
+        to: params.to,
+        subject: `BSC daily summary — ${s.dateLabel}`,
+        html,
+    });
+}

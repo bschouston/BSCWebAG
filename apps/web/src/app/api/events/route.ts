@@ -5,8 +5,20 @@ import { requireAdmin } from "@/lib/auth/server-auth";
 import { Timestamp } from "firebase-admin/firestore";
 import { resolveEventSlug } from "@/lib/events/slugify";
 import { parseWeeklyTokenHold } from "@/lib/weekly-token-limits";
+import { chicagoDayBounds, parseYmdParam } from "@/lib/ymd-range";
 
 export const dynamic = "force-dynamic";
+
+/** Calendar range queries never include cancelled occurrences. */
+const PUBLIC_CALENDAR_STATUSES = new Set(["PUBLISHED", "COMPLETED"]);
+const CALENDAR_HIDDEN_STATUSES = new Set(["CANCELLED"]);
+
+function eventStartMs(data: FirebaseFirestore.DocumentData): number | null {
+    const iso = toIso(data.startTime);
+    if (!iso) return null;
+    const t = new Date(iso).getTime();
+    return Number.isNaN(t) ? null : t;
+}
 
 /** Accept Firestore Timestamp, Date, or ISO string. */
 function toIso(value: unknown): string | null {
@@ -60,6 +72,10 @@ export async function GET(request: Request) {
             3650,
             Math.max(1, Number(url.searchParams.get("pastLookbackDays") || 14) || 14)
         );
+        const rangeFrom = parseYmdParam(url.searchParams.get("from"));
+        const rangeTo = parseYmdParam(url.searchParams.get("to"));
+        const { start: rangeStart, end: rangeEnd } = chicagoDayBounds(rangeFrom, rangeTo);
+        const useRange = Boolean(rangeStart && rangeEnd);
         const limitRaw = Number(url.searchParams.get("limit") || 0);
         const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(2000, Math.floor(limitRaw)) : 0;
         let isAdmin = false;
@@ -84,7 +100,53 @@ export async function GET(request: Request) {
 
         const byId = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
 
-        if (isAdmin && !includePast) {
+        if (useRange && rangeStart && rangeEnd) {
+            const startTs = Timestamp.fromDate(rangeStart);
+            const endTs = Timestamp.fromDate(rangeEnd);
+            try {
+                const query = isAdmin
+                    ? eventsRef
+                          .where("startTime", ">=", startTs)
+                          .where("startTime", "<=", endTs)
+                          .orderBy("startTime", "asc")
+                    : eventsRef
+                          .where("isPublic", "==", true)
+                          .where("startTime", ">=", startTs)
+                          .where("startTime", "<=", endTs)
+                          .orderBy("startTime", "asc");
+                const snap = await query.get();
+                for (const doc of snap.docs) {
+                    const status = String(doc.data().status || "");
+                    if (CALENDAR_HIDDEN_STATUSES.has(status)) continue;
+                    if (!isAdmin && !PUBLIC_CALENDAR_STATUSES.has(status)) continue;
+                    byId.set(doc.id, doc);
+                }
+            } catch (queryError: unknown) {
+                const msg = queryError instanceof Error ? queryError.message : String(queryError);
+                const code =
+                    queryError && typeof queryError === "object" && "code" in queryError
+                        ? (queryError as { code?: unknown }).code
+                        : null;
+                if (code === 9 || msg.includes("index")) {
+                    const snap = isAdmin
+                        ? await eventsRef.get()
+                        : await eventsRef.where("isPublic", "==", true).get();
+                    const startMs = rangeStart.getTime();
+                    const endMs = rangeEnd.getTime();
+                    for (const doc of snap.docs) {
+                        const d = doc.data();
+                        const status = String(d.status || "");
+                        if (CALENDAR_HIDDEN_STATUSES.has(status)) continue;
+                        if (!isAdmin && !PUBLIC_CALENDAR_STATUSES.has(status)) continue;
+                        const ms = eventStartMs(d);
+                        if (ms == null || ms < startMs || ms > endMs) continue;
+                        byId.set(doc.id, doc);
+                    }
+                } else {
+                    throw queryError;
+                }
+            }
+        } else if (isAdmin && !includePast) {
             const lookbackStart = Timestamp.fromDate(
                 new Date(Date.now() - pastLookbackDays * 86_400_000)
             );
@@ -149,7 +211,12 @@ export async function GET(request: Request) {
             events = events.slice(0, limit);
         }
 
-        return NextResponse.json({ events, includePast: isAdmin ? includePast : undefined });
+        return NextResponse.json({
+            events,
+            includePast: isAdmin ? includePast : undefined,
+            from: useRange ? rangeFrom : undefined,
+            to: useRange ? rangeTo : undefined,
+        });
     } catch (error) {
         console.error("Error fetching events:", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

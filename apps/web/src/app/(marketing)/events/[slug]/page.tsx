@@ -197,9 +197,12 @@ export default async function EventLandingPage({ params }: { params: Promise<{ s
     if (!eventData) {
         notFound();
     }
-    if (!eventData.isPublic || eventData.status !== "PUBLISHED") {
-        // Completed / cancelled / draft / private: soft-land on calendar (not 404)
-        // so open tabs and bookmarks after finalize/cancel still work.
+    const status = typeof eventData.status === "string" ? eventData.status : "";
+    const publicVisible =
+        eventData.isPublic &&
+        (status === "PUBLISHED" || status === "COMPLETED" || status === "CANCELLED");
+    if (!publicVisible) {
+        // Draft / private: soft-land on calendar (not 404).
         redirect("/events/calendar");
     }
 

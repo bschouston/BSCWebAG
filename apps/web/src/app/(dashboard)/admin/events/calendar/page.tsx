@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth-context";
 import { SportEvent } from "@/types";
-import { EventsMonthCalendar } from "@/components/events-month-calendar";
+import {
+  EventsMonthCalendar,
+  type CalendarMonthRange,
+} from "@/components/events-month-calendar";
 import { Button } from "@/components/ui/button";
 import { weeklyDetailsEditLocked, weeklyOccurrenceFinished } from "@/lib/weekly-rsvp";
 
@@ -12,24 +15,49 @@ export default function AdminEventsCalendarPage() {
   const { user } = useAuth();
   const [events, setEvents] = useState<SportEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const cacheRef = useRef(new Map<string, SportEvent[]>());
+  const requestIdRef = useRef(0);
 
-  useEffect(() => {
-    async function load() {
+  const loadRange = useCallback(
+    async (range: CalendarMonthRange) => {
+      if (!user) return;
+      const key = `${range.from}_${range.to}`;
+      const cached = cacheRef.current.get(key);
+      if (cached) {
+        setEvents(cached);
+        setLoading(false);
+        return;
+      }
+
+      const requestId = ++requestIdRef.current;
+      setLoading(true);
       try {
-        const token = await user?.getIdToken();
-        const res = await fetch("/api/events", {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
+        const token = await user.getIdToken();
+        const res = await fetch(
+          `/api/events?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`,
+          {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          }
+        );
         const data = await res.json();
-        setEvents(data.events || []);
+        const next = (data.events || []) as SportEvent[];
+        cacheRef.current.set(key, next);
+        if (requestId === requestIdRef.current) {
+          setEvents(next);
+        }
       } catch (error) {
         console.error(error);
+        if (requestId === requestIdRef.current) {
+          setEvents([]);
+        }
       } finally {
-        setLoading(false);
+        if (requestId === requestIdRef.current) {
+          setLoading(false);
+        }
       }
-    }
-    if (user) void load();
-  }, [user]);
+    },
+    [user]
+  );
 
   return (
     <div className="container p-8">
@@ -49,11 +77,14 @@ export default function AdminEventsCalendarPage() {
           </Link>
         </div>
       </div>
-      {loading ? (
+      {!user ? (
         <div className="py-16 text-center text-muted-foreground">Loading calendar…</div>
       ) : (
         <EventsMonthCalendar
           events={events}
+          loading={loading}
+          showDraftLegend
+          onMonthRangeChange={loadRange}
           hrefForEvent={(event) =>
             weeklyOccurrenceFinished(event) || weeklyDetailsEditLocked(event)
               ? `/admin/events/${event.id}/manage`

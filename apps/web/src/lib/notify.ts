@@ -4,6 +4,7 @@ import {
   sendWeeklyEventMovedEmail,
   sendWeeklyEventUpdatedEmail,
   sendWeeklyOverdueDigestEmail,
+  sendSuperAdminDailyDigestEmail,
   sendWeeklyRsvpEmail,
   sendWeeklyRsvpCancelledEmail,
   sendWeeklySettleEmail,
@@ -66,5 +67,6 @@ export async function notifyWeeklyEventUpdated(
 
 export const notifyBelowMinAdmin = sendWeeklyBelowMinAdminEmail;
 export const notifyWeeklyOverdueDigest = sendWeeklyOverdueDigestEmail;
+export const notifySuperAdminDailyDigest = sendSuperAdminDailyDigestEmail;
 export const notifyWeeklySettle = sendWeeklySettleEmail;
 export const notifyWeeklyTeamsAnnounced = sendWeeklyTeamsAnnouncedEmail;
