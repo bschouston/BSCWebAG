@@ -37,7 +37,7 @@ export function WeeklyEventJumpNav({
   showDescription?: boolean;
   /** Inline actions after the section pills (e.g. Manage). */
   extra?: ReactNode;
-  /** Right-aligned control (e.g. Share icon). */
+  /** Right-aligned control (e.g. Share / alert icons). */
   trailing?: ReactNode;
 }) {
   const items: MemberJumpNavItem[] = [
@@ -59,7 +59,9 @@ export function WeeklyEventJumpNav({
         ))}
         {extra}
       </div>
-      {trailing ? <div className="ml-auto flex shrink-0 items-center">{trailing}</div> : null}
+      {trailing ? (
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">{trailing}</div>
+      ) : null}
     </nav>
   );
 }

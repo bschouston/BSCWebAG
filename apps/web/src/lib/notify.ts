@@ -7,6 +7,7 @@ import {
   sendSuperAdminDailyDigestEmail,
   sendWeeklyRsvpEmail,
   sendWeeklyRsvpCancelledEmail,
+  sendWeeklyRsvpOpenedEmail,
   sendWeeklySettleEmail,
   sendWaitlistPromotedEmail,
   sendWeeklyTeamsAnnouncedEmail,
@@ -70,3 +71,4 @@ export const notifyWeeklyOverdueDigest = sendWeeklyOverdueDigestEmail;
 export const notifySuperAdminDailyDigest = sendSuperAdminDailyDigestEmail;
 export const notifyWeeklySettle = sendWeeklySettleEmail;
 export const notifyWeeklyTeamsAnnounced = sendWeeklyTeamsAnnouncedEmail;
+export const notifyWeeklyRsvpOpened = sendWeeklyRsvpOpenedEmail;

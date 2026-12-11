@@ -10,6 +10,7 @@ import {
   weeklyEventTraceLabel,
   weeklyOccurrenceOverdue,
 } from "@/lib/weekly-rsvp";
+import { processWeeklyRsvpOpenNotifications } from "@/lib/weekly-rsvp-open-notify";
 import { chicagoDateKey } from "@/lib/chicago-time";
 import { chicagoWeekStart } from "@/lib/token-report-query";
 
@@ -39,6 +40,8 @@ export async function GET(request: NextRequest) {
       .collection("events")
       .where("category", "==", "WEEKLY_SPORTS")
       .get();
+
+    const rsvpOpenNotify = await processWeeklyRsvpOpenNotifications(adminDb, now);
 
     let closed = 0;
     let pendingCancelled = 0;
@@ -177,6 +180,7 @@ export async function GET(request: NextRequest) {
       pendingCancelled,
       overdueCount,
       overdueDigestSent,
+      rsvpOpenNotify,
     });
   } catch (err) {
     console.error("weekly cron", err);

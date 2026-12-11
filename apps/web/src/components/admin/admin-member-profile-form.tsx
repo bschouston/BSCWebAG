@@ -64,7 +64,10 @@ export function AdminMemberProfileForm({
   const [heightInches, setHeightInches] = useState("");
   const [weightLbs, setWeightLbs] = useState("");
   const [sports, setSports] = useState<
-    Record<string, { preferred: boolean; skillLevel?: string | null }>
+    Record<
+      string,
+      { preferred: boolean; skillLevel?: string | null; notifyRsvpOpen?: boolean }
+    >
   >({});
   const [iceName, setIceName] = useState("");
   const [icePhone, setIcePhone] = useState("");
@@ -288,49 +291,70 @@ export function AdminMemberProfileForm({
         {catalogSports.map((sport) => {
           const sportId = sport.slug;
           return (
-          <div key={sportId} className="flex flex-wrap items-center gap-3">
-            <Checkbox
-              checked={Boolean(sports[sportId]?.preferred)}
-              onCheckedChange={(v) =>
-                setSports((prev) => ({
-                  ...prev,
-                  [sportId]: {
-                    preferred: Boolean(v),
-                    skillLevel: prev[sportId]?.skillLevel ?? null,
-                  },
-                }))
-              }
-            />
-            <span className="min-w-0 flex-1 text-sm sm:w-44 sm:flex-none">
-              <span className="mr-2" aria-hidden>
-                {sportEmoji(sport)}
+          <div key={sportId} className="space-y-2 rounded-md border p-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Checkbox
+                checked={Boolean(sports[sportId]?.preferred)}
+                onCheckedChange={(v) =>
+                  setSports((prev) => ({
+                    ...prev,
+                    [sportId]: {
+                      preferred: Boolean(v),
+                      skillLevel: prev[sportId]?.skillLevel ?? null,
+                      notifyRsvpOpen: prev[sportId]?.notifyRsvpOpen === true,
+                    },
+                  }))
+                }
+              />
+              <span className="min-w-0 flex-1 text-sm sm:w-44 sm:flex-none">
+                <span className="mr-2" aria-hidden>
+                  {sportEmoji(sport)}
+                </span>
+                {sport.label}
               </span>
-              {sport.label}
-            </span>
-            <Select
-              value={sports[sportId]?.skillLevel || "__none"}
-              onValueChange={(v) =>
-                setSports((prev) => ({
-                  ...prev,
-                  [sportId]: {
-                    preferred: prev[sportId]?.preferred ?? Boolean(v !== "__none"),
-                    skillLevel: v === "__none" ? null : v,
-                  },
-                }))
-              }
-            >
-              <SelectTrigger className="w-full sm:w-40">
-                <SelectValue placeholder="Skill" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none">None</SelectItem>
-                {skillLevels.map((level) => (
-                  <SelectItem key={level.slug} value={level.slug}>
-                    {level.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <Select
+                value={sports[sportId]?.skillLevel || "__none"}
+                onValueChange={(v) =>
+                  setSports((prev) => ({
+                    ...prev,
+                    [sportId]: {
+                      preferred: prev[sportId]?.preferred ?? Boolean(v !== "__none"),
+                      skillLevel: v === "__none" ? null : v,
+                      notifyRsvpOpen: prev[sportId]?.notifyRsvpOpen === true,
+                    },
+                  }))
+                }
+              >
+                <SelectTrigger className="w-full sm:w-40">
+                  <SelectValue placeholder="Skill" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none">None</SelectItem>
+                  {skillLevels.map((level) => (
+                    <SelectItem key={level.slug} value={level.slug}>
+                      {level.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Checkbox
+                checked={sports[sportId]?.notifyRsvpOpen === true}
+                onCheckedChange={(v) =>
+                  setSports((prev) => ({
+                    ...prev,
+                    [sportId]: {
+                      preferred: prev[sportId]?.preferred === true,
+                      skillLevel: prev[sportId]?.skillLevel ?? null,
+                      notifyRsvpOpen: Boolean(v),
+                    },
+                  }))
+                }
+                className="size-5 border-2 shadow-none border-[#1a3556] bg-white text-[#1a3556] data-[state=checked]:border-[#1a3556] data-[state=checked]:bg-[#1a3556] data-[state=checked]:text-white dark:border-[#ffd700] dark:bg-transparent dark:text-[#ffd700] dark:data-[state=checked]:border-[#ffd700] dark:data-[state=checked]:bg-[#ffd700] dark:data-[state=checked]:text-[#122540]"
+              />
+              Email when RSVP opens
+            </label>
           </div>
           );
         })}

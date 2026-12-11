@@ -303,6 +303,8 @@ export const PlayerAddressSchema = z.object({
 export const PlayerSportEntrySchema = z.object({
   preferred: z.boolean().default(false),
   skillLevel: z.string().max(40).optional().nullable(),
+  /** Email when a weekly event RSVP window opens for this sport. */
+  notifyRsvpOpen: z.boolean().optional(),
 });
 
 export const PlayerIceContactSchema = z.object({
@@ -456,10 +458,12 @@ export function normalizeAndValidateMemberProfile(body: unknown):
     if (!entry) continue;
     const preferred = Boolean(entry.preferred);
     const skillLevel = entry.skillLevel ?? null;
-    if (!preferred && !skillLevel) continue;
+    const notifyRsvpOpen = entry.notifyRsvpOpen === true;
+    if (!preferred && !skillLevel && !notifyRsvpOpen) continue;
     sports[sportId] = {
       preferred,
       ...(skillLevel ? { skillLevel } : {}),
+      ...(notifyRsvpOpen ? { notifyRsvpOpen: true } : {}),
     };
   }
 

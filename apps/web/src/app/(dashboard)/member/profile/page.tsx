@@ -87,7 +87,10 @@ export default function ProfilePage() {
   const [weightLbs, setWeightLbs] = useState("");
 
   const [sports, setSports] = useState<
-    Record<string, { preferred: boolean; skillLevel?: string | null }>
+    Record<
+      string,
+      { preferred: boolean; skillLevel?: string | null; notifyRsvpOpen?: boolean }
+    >
   >({});
 
   const [iceName, setIceName] = useState("");
@@ -214,6 +217,7 @@ export default function ProfilePage() {
       [sportId]: {
         preferred,
         skillLevel: prev[sportId]?.skillLevel ?? null,
+        notifyRsvpOpen: prev[sportId]?.notifyRsvpOpen === true,
       },
     }));
   };
@@ -224,6 +228,18 @@ export default function ProfilePage() {
       [sportId]: {
         preferred: prev[sportId]?.preferred ?? Boolean(skillLevel),
         skillLevel: skillLevel || null,
+        notifyRsvpOpen: prev[sportId]?.notifyRsvpOpen === true,
+      },
+    }));
+  };
+
+  const setSportNotifyRsvpOpen = (sportId: string, notifyRsvpOpen: boolean) => {
+    setSports((prev) => ({
+      ...prev,
+      [sportId]: {
+        preferred: prev[sportId]?.preferred === true,
+        skillLevel: prev[sportId]?.skillLevel ?? null,
+        notifyRsvpOpen,
       },
     }));
   };
@@ -713,7 +729,7 @@ export default function ProfilePage() {
         <CardHeader>
           <CardTitle>Sports</CardTitle>
           <CardDescription>
-            Mark sports you play and optionally set a skill level.
+            Mark sports you play, set a skill level, and optionally get an email when RSVP opens.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -722,43 +738,58 @@ export default function ProfilePage() {
             const entry = sports[sportId];
             const preferred = entry?.preferred === true;
             const skill = entry?.skillLevel || "";
+            const notifyRsvpOpen = entry?.notifyRsvpOpen === true;
             return (
               <div
                 key={sportId}
-                className="flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between py-2 border-b last:border-0"
+                className="flex flex-col gap-3 py-3 border-b last:border-0"
               >
-                <label className="flex items-center gap-3 cursor-pointer">
-                  <Checkbox
-                    checked={preferred}
-                    onCheckedChange={(v) =>
-                      setSportPreferred(sportId, v === true)
-                    }
-                  />
-                  <span className="font-medium">
-                    <span className="mr-2" aria-hidden>
-                      {sportEmoji(sport)}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <Checkbox
+                      checked={preferred}
+                      onCheckedChange={(v) =>
+                        setSportPreferred(sportId, v === true)
+                      }
+                    />
+                    <span className="font-medium">
+                      <span className="mr-2" aria-hidden>
+                        {sportEmoji(sport)}
+                      </span>
+                      {sport.label}
                     </span>
-                    {sport.label}
+                  </label>
+                  <Select
+                    value={skill || "unset"}
+                    onValueChange={(v) =>
+                      setSportSkill(sportId, v === "unset" ? "" : v)
+                    }
+                  >
+                    <SelectTrigger className="w-full sm:w-[180px]">
+                      <SelectValue placeholder="Skill level" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unset">No level set</SelectItem>
+                      {skillLevels.map((level) => (
+                        <SelectItem key={level.slug} value={level.slug}>
+                          {level.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <label className="flex items-start gap-3 cursor-pointer pl-0 sm:pl-8">
+                  <Checkbox
+                    checked={notifyRsvpOpen}
+                    onCheckedChange={(v) =>
+                      setSportNotifyRsvpOpen(sportId, v === true)
+                    }
+                    className="mt-0.5 size-5 border-2 shadow-none border-[#1a3556] bg-white text-[#1a3556] data-[state=checked]:border-[#1a3556] data-[state=checked]:bg-[#1a3556] data-[state=checked]:text-white dark:border-[#ffd700] dark:bg-transparent dark:text-[#ffd700] dark:data-[state=checked]:border-[#ffd700] dark:data-[state=checked]:bg-[#ffd700] dark:data-[state=checked]:text-[#122540]"
+                  />
+                  <span className="text-sm text-muted-foreground">
+                    Email me when RSVP opens for this sport
                   </span>
                 </label>
-                <Select
-                  value={skill || "unset"}
-                  onValueChange={(v) =>
-                    setSportSkill(sportId, v === "unset" ? "" : v)
-                  }
-                >
-                  <SelectTrigger className="w-full sm:w-[180px]">
-                    <SelectValue placeholder="Skill level" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unset">No level set</SelectItem>
-                    {skillLevels.map((level) => (
-                      <SelectItem key={level.slug} value={level.slug}>
-                        {level.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
               </div>
             );
           })}

@@ -1381,6 +1381,59 @@ export async function sendWeeklyEventUpdatedEmail(params: {
     });
 }
 
+export async function sendWeeklyRsvpOpenedEmail(params: {
+    to: string;
+    name: string;
+    eventTitle: string;
+    startLabel: string;
+    locationLabel: string;
+    /** e.g. "14 tokens" or "14 tokens (final may be as low as 8)" */
+    costLabel: string;
+    sportId: string;
+    rsvpUrlPath: string;
+    wave: "A" | "B";
+}) {
+    const escapeHtml = (raw: string): string =>
+        raw
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    const headline =
+        params.wave === "A" ? "RSVP is open" : "Spots still open";
+    const blurb =
+        params.wave === "A"
+            ? `RSVP just opened for <strong style="color:${brand.text};">${escapeHtml(params.eventTitle)}</strong>. Grab your spot now.`
+            : `There are still spots for <strong style="color:${brand.text};">${escapeHtml(params.eventTitle)}</strong>. RSVP if you can make it.`;
+    const rsvpUrl = `${SITE_URL()}${params.rsvpUrlPath.startsWith("/") ? params.rsvpUrlPath : `/${params.rsvpUrlPath}`}`;
+    const detailRow = (label: string, value: string) => `
+        <tr>
+          <td style="font-size:14px;color:${brand.muted};padding:6px 0;vertical-align:top;">${escapeHtml(label)}</td>
+          <td style="font-size:14px;font-weight:700;text-align:right;color:${brand.text};">${escapeHtml(value || "—")}</td>
+        </tr>`;
+    const html = baseLayout(`
+      <h2 style="margin:0 0 6px;font-size:24px;font-weight:800;color:${brand.navy};text-align:center;">${headline}</h2>
+      <p style="margin:0 0 20px;font-size:16px;color:${brand.muted};text-align:center;">
+        Hi <strong style="color:${brand.text};">${escapeHtml(params.name)}</strong>, ${blurb}
+      </p>
+      <table width="100%" cellpadding="0" cellspacing="0"
+        style="background:${brand.offWhite};border:1px solid ${brand.border};border-radius:8px;padding:20px;margin-bottom:24px;">
+        ${detailRow("When", params.startLabel)}
+        ${detailRow("Where", params.locationLabel)}
+        ${detailRow("Cost", params.costLabel)}
+      </table>
+      ${ctaButtonRow([
+          { href: rsvpUrl, label: "RSVP now" },
+          { href: `${SITE_URL()}/member/profile#sports`, label: "Manage alerts" },
+      ])}
+    `);
+    return sendEmail({
+        to: params.to,
+        subject: `${headline} — ${params.eventTitle}`,
+        html,
+    });
+}
+
 export async function sendWeeklyBelowMinAdminEmail(params: {
     to: string;
     eventTitle: string;

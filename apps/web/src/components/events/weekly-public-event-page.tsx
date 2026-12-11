@@ -16,6 +16,10 @@ import {
 } from "@/components/member/weekly-event-rsvp-card";
 import { WeeklyEventWhenWhere } from "@/components/events/weekly-event-when-where";
 import { EventShareButton } from "@/components/events/event-share-button";
+import {
+  SportRsvpOpenNotifyNavIcon,
+  SportRsvpOpenNotifyToggle,
+} from "@/components/events/sport-rsvp-open-notify-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,6 +27,7 @@ import {
   needsWeeklyRsvpAutoScroll,
   useSectionHashScroll,
 } from "@/hooks/use-section-hash-scroll";
+import { useSportsCatalog } from "@/hooks/use-sports-catalog";
 
 export type WeeklyPublicEventData = {
   id: string;
@@ -55,9 +60,15 @@ export type WeeklyPublicEventData = {
 
 export function WeeklyPublicEventPage({ event }: { event: WeeklyPublicEventData }) {
   const { user, profile, loading: authLoading } = useAuth();
+  const { sports: catalogSports } = useSportsCatalog();
   const loginReturn = event.slug
     ? `/events/${event.slug}#rsvp`
     : `/member/events/${event.id}#rsvp`;
+  const returnPath = event.slug ? `/events/${event.slug}` : `/member/events/${event.id}`;
+  const sportMeta = event.sportId
+    ? catalogSports.find((s) => s.slug === event.sportId)
+    : null;
+  const sportLabel = sportMeta?.label || event.sportId || null;
   const {
     myRsvp,
     rsvpLoading,
@@ -145,7 +156,12 @@ export function WeeklyPublicEventPage({ event }: { event: WeeklyPublicEventData 
                 </Link>
               ) : null
             }
-            trailing={<EventShareButton />}
+            trailing={
+              <>
+                {event.sportId ? <SportRsvpOpenNotifyNavIcon sportId={event.sportId} /> : null}
+                <EventShareButton />
+              </>
+            }
           />
         </div>
 
@@ -163,6 +179,27 @@ export function WeeklyPublicEventPage({ event }: { event: WeeklyPublicEventData 
           rsvpManualOverride={event.rsvpManualOverride ?? null}
           status={event.status}
         />
+
+        {event.sportId ? (
+          <section id="alerts" className="scroll-mt-28">
+            <Card className="relative overflow-hidden border bg-card shadow-sm">
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[#ffd700] to-transparent opacity-70"
+                aria-hidden
+              />
+              <CardContent className="space-y-3 p-5 sm:p-6">
+                <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#8a6d00] dark:text-[#ffd700]">
+                  Alerts
+                </p>
+                <SportRsvpOpenNotifyToggle
+                  sportId={event.sportId}
+                  sportLabel={sportLabel}
+                  returnPath={returnPath}
+                />
+              </CardContent>
+            </Card>
+          </section>
+        ) : null}
 
         {event.description ? (
           <section id="description" className="scroll-mt-28">
