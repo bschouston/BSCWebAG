@@ -5,7 +5,9 @@ import { useEffect } from "react";
 function scrollToSection(id: string) {
   const el = document.getElementById(id);
   if (!el) return false;
-  el.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Instant scroll is more reliable than smooth when later sections (teams, images)
+  // still loading and changing document height.
+  el.scrollIntoView({ behavior: "auto", block: "start" });
   return true;
 }
 
@@ -15,8 +17,11 @@ function stripHash() {
 }
 
 /**
- * Honor `#teams` always; honor `#rsvp` only when `allowRsvpScroll` is true.
+ * Honor `#teams` / `#alerts` always; honor `#rsvp` only when `allowRsvpScroll` is true.
  * When `#rsvp` is present but scroll is not allowed (already RSVP'd), strip the hash.
+ *
+ * Re-applies scroll for a short window so late layout (teams fetch, images) does not
+ * leave the viewport stuck between sections.
  */
 export function useSectionHashScroll(opts: {
   ready: boolean;
@@ -28,23 +33,55 @@ export function useSectionHashScroll(opts: {
     if (!ready || typeof window === "undefined") return;
 
     const hash = window.location.hash.replace(/^#/, "");
-    if (hash !== "rsvp" && hash !== "teams") return;
+    if (hash !== "rsvp" && hash !== "teams" && hash !== "alerts") return;
 
     if (hash === "rsvp" && !allowRsvpScroll) {
       stripHash();
       return;
     }
 
+    let cancelled = false;
+    let found = false;
     let attempts = 0;
-    const maxAttempts = 20;
+    const maxFindAttempts = 40;
+    const settleMs = 2000;
+    const timers: number[] = [];
+
+    const schedule = (fn: () => void, ms: number) => {
+      timers.push(window.setTimeout(fn, ms));
+    };
+
+    const align = () => {
+      if (cancelled) return;
+      scrollToSection(hash);
+    };
+
     const tryScroll = () => {
-      if (scrollToSection(hash)) return;
+      if (cancelled) return;
+      if (scrollToSection(hash)) {
+        found = true;
+        // Re-align while async content (teams, images) may still expand the page.
+        for (const ms of [100, 300, 600, 1000, 1500, settleMs]) {
+          schedule(align, ms);
+        }
+        return;
+      }
       attempts += 1;
-      if (attempts < maxAttempts) {
-        window.setTimeout(tryScroll, 50);
+      if (attempts < maxFindAttempts) {
+        schedule(tryScroll, 50);
       }
     };
-    tryScroll();
+
+    // Defer past first paint so scroll-mt / sticky chrome are applied.
+    schedule(tryScroll, 0);
+    requestAnimationFrame(() => {
+      if (!cancelled && !found) tryScroll();
+    });
+
+    return () => {
+      cancelled = true;
+      for (const id of timers) window.clearTimeout(id);
+    };
   }, [ready, allowRsvpScroll]);
 }
 
