@@ -99,7 +99,7 @@ export default function WalletPageClient() {
   const [prefsSaving, setPrefsSaving] = useState(false);
 
   const [transferIts, setTransferIts] = useState("");
-  const [transferAmount, setTransferAmount] = useState(TRANSFER_MIN);
+  const [transferAmountInput, setTransferAmountInput] = useState(String(TRANSFER_MIN));
   const [transferBusy, setTransferBusy] = useState(false);
   const [tokensTransferredToday, setTokensTransferredToday] = useState(0);
   const [recentRecipients, setRecentRecipients] = useState<TransferRecipient[]>([]);
@@ -580,7 +580,7 @@ export default function WalletPageClient() {
       setError("Pay the Super Admin token request before transferring tokens.");
       return;
     }
-    const amount = transferAmount;
+    const amount = Number(transferAmountInput.replace(/\D/g, ""));
     const its = transferIts.replace(/\D/g, "");
     if (!recipientPreview || recipientPreview.itsNumber !== its) {
       setError("Look up a valid member ITS# before sending.");
@@ -626,7 +626,7 @@ export default function WalletPageClient() {
           setTransferIts("");
           setRecipientPreview(null);
           setRecipientLookupError(null);
-          setTransferAmount(TRANSFER_MIN);
+          setTransferAmountInput(String(TRANSFER_MIN));
           if (typeof data.balance === "number") setBalance(data.balance);
           await refreshProfile();
           await load();
@@ -644,11 +644,21 @@ export default function WalletPageClient() {
   const dailyRemaining = Math.max(0, TRANSFER_DAILY_MAX - tokensTransferredToday);
 
   useEffect(() => {
-    setTransferAmount((prev) => {
-      if (maxSend <= 0) return TRANSFER_MIN;
-      return Math.min(Math.max(TRANSFER_MIN, prev), maxSend);
+    setTransferAmountInput((prev) => {
+      if (maxSend <= 0) return String(TRANSFER_MIN);
+      if (prev === "") return prev;
+      const n = Number(prev);
+      if (!Number.isFinite(n) || n <= maxSend) return prev;
+      return String(maxSend);
     });
   }, [maxSend]);
+
+  const parsedTransferAmount = (() => {
+    const digits = transferAmountInput.replace(/\D/g, "");
+    if (!digits) return null;
+    const n = Number(digits);
+    return Number.isFinite(n) ? n : null;
+  })();
 
   if (authLoading || loading) {
     return (
@@ -973,8 +983,11 @@ export default function WalletPageClient() {
                 variant="outline"
                 size="icon"
                 className="h-10 w-10 shrink-0 disabled:bg-muted disabled:text-foreground disabled:opacity-100"
-                disabled={maxSend <= 0 || transferAmount <= TRANSFER_MIN}
-                onClick={() => setTransferAmount((n) => Math.max(TRANSFER_MIN, n - 1))}
+                disabled={maxSend <= 0 || (parsedTransferAmount != null && parsedTransferAmount <= TRANSFER_MIN)}
+                onClick={() => {
+                  const current = parsedTransferAmount ?? TRANSFER_MIN;
+                  setTransferAmountInput(String(Math.max(TRANSFER_MIN, current - 1)));
+                }}
                 aria-label="Decrease amount"
               >
                 <Minus className="h-4 w-4" />
@@ -983,12 +996,26 @@ export default function WalletPageClient() {
                 id="transferAmount"
                 inputMode="numeric"
                 className="h-10 w-14 text-center tabular-nums"
-                value={maxSend <= 0 ? "0" : String(transferAmount)}
+                value={maxSend <= 0 ? "0" : transferAmountInput}
                 disabled={maxSend <= 0}
                 onChange={(e) => {
-                  const n = Number(e.target.value.replace(/\D/g, ""));
+                  const digits = e.target.value.replace(/\D/g, "");
+                  if (!digits) {
+                    setTransferAmountInput("");
+                    return;
+                  }
+                  const n = Number(digits);
                   if (!Number.isFinite(n)) return;
-                  setTransferAmount(Math.min(maxSend, Math.max(TRANSFER_MIN, n)));
+                  setTransferAmountInput(String(Math.min(maxSend, n)));
+                }}
+                onBlur={() => {
+                  if (maxSend <= 0) return;
+                  const n = parsedTransferAmount;
+                  if (n == null || n < TRANSFER_MIN) {
+                    setTransferAmountInput(String(TRANSFER_MIN));
+                    return;
+                  }
+                  setTransferAmountInput(String(Math.min(maxSend, n)));
                 }}
               />
               <Button
@@ -996,8 +1023,14 @@ export default function WalletPageClient() {
                 variant="outline"
                 size="icon"
                 className="h-10 w-10 shrink-0 disabled:bg-muted disabled:text-foreground disabled:opacity-100"
-                disabled={maxSend <= 0 || transferAmount >= maxSend}
-                onClick={() => setTransferAmount((n) => Math.min(maxSend, n + 1))}
+                disabled={maxSend <= 0 || (parsedTransferAmount != null && parsedTransferAmount >= maxSend)}
+                onClick={() => {
+                  if (parsedTransferAmount == null || parsedTransferAmount < TRANSFER_MIN) {
+                    setTransferAmountInput(String(TRANSFER_MIN));
+                    return;
+                  }
+                  setTransferAmountInput(String(Math.min(maxSend, parsedTransferAmount + 1)));
+                }}
                 aria-label="Increase amount"
               >
                 <Plus className="h-4 w-4" />
