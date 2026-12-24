@@ -5,13 +5,21 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SportEvent } from "@/types";
-import { chicagoDateKey, chicagoWallToUtc, weekdayInChicago } from "@/lib/chicago-time";
+import {
+  addChicagoDateKeyDays,
+  chicagoDateKey,
+  chicagoWallToUtc,
+  weekdayInChicago,
+} from "@/lib/chicago-time";
 import { sportEmoji, type CatalogItem } from "@/lib/sports-catalog";
 import { useSportsCatalog } from "@/hooks/use-sports-catalog";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MAX_VISIBLE = 3;
 const MOBILE_LIST_COUNT = 8;
+const LANE_HEIGHT_PX = 42;
+const LANE_GAP_PX = 4;
+const DAY_HEADER_PX = 24;
 
 export type CalendarMonthRange = {
   year: number;
@@ -20,6 +28,29 @@ export type CalendarMonthRange = {
   from: string;
   /** Last visible grid day (trailing pad), Chicago YYYY-MM-DD */
   to: string;
+};
+
+type CalendarCell = {
+  key: string;
+  day: number;
+  dateKey: string;
+  outsideMonth: boolean;
+};
+
+type EventSpan = {
+  event: SportEvent;
+  start: Date;
+  end: Date;
+  startKey: string;
+  endKey: string;
+};
+
+type WeekSegment = EventSpan & {
+  startCol: number;
+  endCol: number;
+  lane: number;
+  isEventStart: boolean;
+  isEventEnd: boolean;
 };
 
 function pad(n: number) {
@@ -89,6 +120,58 @@ function eventStart(event: SportEvent): Date {
   return new Date(event.startTime as unknown as string);
 }
 
+function eventEnd(event: SportEvent): Date {
+  const end = new Date(event.endTime as unknown as string);
+  if (!Number.isNaN(end.getTime())) return end;
+  return eventStart(event);
+}
+
+function chicagoHourMinute(date: Date): { hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    hour: "numeric",
+    minute: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return { hour: get("hour"), minute: get("minute") };
+}
+
+/** Inclusive last Chicago calendar day. Midnight end belongs to the previous day. */
+function inclusiveEndKey(end: Date): string {
+  const key = chicagoDateKey(end);
+  const { hour, minute } = chicagoHourMinute(end);
+  if (hour === 0 && minute === 0) return addChicagoDateKeyDays(key, -1);
+  return key;
+}
+
+function eventSpan(event: SportEvent): EventSpan | null {
+  const start = eventStart(event);
+  if (Number.isNaN(start.getTime())) return null;
+  const end = eventEnd(event);
+  const startKey = chicagoDateKey(start);
+  let endKey = inclusiveEndKey(Number.isNaN(end.getTime()) ? start : end);
+  if (endKey < startKey) endKey = startKey;
+  return { event, start, end: Number.isNaN(end.getTime()) ? start : end, startKey, endKey };
+}
+
+function isMultiDaySpan(span: EventSpan): boolean {
+  if (span.event.category === "WEEKLY_SPORTS") return false;
+  return span.startKey !== span.endKey;
+}
+
+function spanOverlapsDay(span: EventSpan, dateKey: string): boolean {
+  return span.startKey <= dateKey && span.endKey >= dateKey;
+}
+
+function spanOverlapsMonth(span: EventSpan, year: number, month: number): boolean {
+  const prefix = `${year}-${pad(month)}-`;
+  const monthStart = `${prefix}01`;
+  const monthEnd = `${prefix}${pad(daysInMonth(year, month))}`;
+  return span.startKey <= monthEnd && span.endKey >= monthStart;
+}
+
 function formatChipTime(start: Date) {
   return start.toLocaleTimeString("en-US", {
     timeZone: "America/Chicago",
@@ -104,6 +187,13 @@ function formatChipDate(start: Date) {
     month: "short",
     day: "numeric",
   });
+}
+
+function formatMobileWhen(span: EventSpan) {
+  if (!isMultiDaySpan(span)) {
+    return `${formatChipDate(span.start)} · ${formatChipTime(span.start)}`;
+  }
+  return `${formatChipDate(span.start)} · ${formatChipTime(span.start)} – ${formatChipDate(span.end)} · ${formatChipTime(span.end)}`;
 }
 
 function chipSportEmoji(
@@ -160,6 +250,53 @@ function CalendarEventChip({
   );
 }
 
+function weekSegmentsFor(week: CalendarCell[], spans: EventSpan[]): WeekSegment[] {
+  const weekStart = week[0]?.dateKey ?? "";
+  const weekEnd = week[6]?.dateKey ?? "";
+  const overlapping = spans
+    .filter((span) => isMultiDaySpan(span) && span.startKey <= weekEnd && span.endKey >= weekStart)
+    .sort((a, b) => a.start.getTime() - b.start.getTime() || a.event.title.localeCompare(b.event.title));
+
+  const laneEnds: string[] = [];
+  const segments: WeekSegment[] = [];
+
+  for (const span of overlapping) {
+    const startCol = Math.max(
+      0,
+      week.findIndex((cell) => cell.dateKey >= span.startKey)
+    );
+    let endCol = 6;
+    for (let i = 6; i >= 0; i -= 1) {
+      if (week[i].dateKey <= span.endKey) {
+        endCol = i;
+        break;
+      }
+    }
+    if (startCol > endCol) continue;
+
+    let lane = laneEnds.findIndex((occupiedUntil) => occupiedUntil < week[startCol].dateKey);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(week[endCol].dateKey);
+    } else {
+      laneEnds[lane] = week[endCol].dateKey;
+    }
+
+    const startCellKey = week[startCol].dateKey;
+    const endCellKey = week[endCol].dateKey;
+    segments.push({
+      ...span,
+      startCol,
+      endCol,
+      lane,
+      isEventStart: startCellKey === span.startKey,
+      isEventEnd: endCellKey === span.endKey,
+    });
+  }
+
+  return segments;
+}
+
 export function EventsMonthCalendar({
   events,
   hrefForEvent,
@@ -192,52 +329,51 @@ export function EventsMonthCalendar({
     onMonthRangeChangeRef.current?.(calendarGridRange(year, month));
   }, [year, month]);
 
+  const spans = useMemo(() => {
+    const list: EventSpan[] = [];
+    for (const event of events) {
+      const span = eventSpan(event);
+      if (span) list.push(span);
+    }
+    list.sort((a, b) => a.start.getTime() - b.start.getTime());
+    return list;
+  }, [events]);
+
   const byDay = useMemo(() => {
     const map = new Map<string, SportEvent[]>();
-    for (const event of events) {
-      const start = eventStart(event);
-      if (Number.isNaN(start.getTime())) continue;
-      const key = chicagoDateKey(start);
-      const list = map.get(key) ?? [];
-      list.push(event);
-      map.set(key, list);
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => eventStart(a).getTime() - eventStart(b).getTime());
+    for (const span of spans) {
+      if (isMultiDaySpan(span)) continue;
+      const list = map.get(span.startKey) ?? [];
+      list.push(span.event);
+      map.set(span.startKey, list);
     }
     return map;
-  }, [events]);
+  }, [spans]);
 
   const viewingCurrentMonth =
     year === initial.year && month === initial.month;
 
   const mobileList = useMemo(() => {
-    const byStart = (a: SportEvent, b: SportEvent) =>
-      eventStart(a).getTime() - eventStart(b).getTime();
-    const valid = events.filter((event) => !Number.isNaN(eventStart(event).getTime()));
+    const byStart = (a: EventSpan, b: EventSpan) => a.start.getTime() - b.start.getTime();
 
     if (viewingCurrentMonth) {
-      const published = valid.filter((event) => event.status === "PUBLISHED");
+      const published = spans.filter((span) => span.event.status === "PUBLISHED");
       const todayEvents = published
-        .filter((event) => chicagoDateKey(eventStart(event)) === todayKey)
+        .filter((span) => spanOverlapsDay(span, todayKey))
         .sort(byStart);
-      const seen = new Set(todayEvents.map((e) => e.id));
+      const seen = new Set(todayEvents.map((span) => span.event.id));
       const next = published
-        .filter((event) => {
-          if (seen.has(event.id)) return false;
-          return chicagoDateKey(eventStart(event)) > todayKey;
+        .filter((span) => {
+          if (seen.has(span.event.id)) return false;
+          return span.startKey > todayKey;
         })
         .sort(byStart)
         .slice(0, MOBILE_LIST_COUNT);
       return [...todayEvents, ...next];
     }
 
-    const monthPrefix = `${year}-${pad(month)}-`;
-    return valid
-      .filter((event) => chicagoDateKey(eventStart(event)).startsWith(monthPrefix))
-      .sort(byStart)
-      .slice(0, MOBILE_LIST_COUNT + 4);
-  }, [events, viewingCurrentMonth, todayKey, year, month]);
+    return spans.filter((span) => spanOverlapsMonth(span, year, month)).sort(byStart);
+  }, [spans, viewingCurrentMonth, todayKey, year, month]);
 
   const cells = useMemo(() => {
     const dim = daysInMonth(year, month);
@@ -267,6 +403,12 @@ export function EventsMonthCalendar({
       return { key: dateKey, day, dateKey, outsideMonth: false };
     });
   }, [year, month]);
+
+  const weeks = useMemo(() => {
+    const rows: CalendarCell[][] = [];
+    for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+    return rows;
+  }, [cells]);
 
   const monthLabel = chicagoWallToUtc(`${year}-${pad(month)}-01T12:00:00`).toLocaleString("en-US", {
     timeZone: "America/Chicago",
@@ -358,19 +500,16 @@ export function EventsMonthCalendar({
           </p>
         ) : (
           <div className="flex flex-col gap-2 p-3">
-            {mobileList.map((event) => {
-              const start = eventStart(event);
-              return (
-                <CalendarEventChip
-                  key={event.id}
-                  event={event}
-                  href={hrefForEvent(event)}
-                  sportsBySlug={sportsBySlug}
-                  timeLabel={`${formatChipDate(start)} · ${formatChipTime(start)}`}
-                  className="rounded-lg"
-                />
-              );
-            })}
+            {mobileList.map((span) => (
+              <CalendarEventChip
+                key={span.event.id}
+                event={span.event}
+                href={hrefForEvent(span.event)}
+                sportsBySlug={sportsBySlug}
+                timeLabel={formatMobileWhen(span)}
+                className="rounded-lg"
+              />
+            ))}
           </div>
         )}
         <Legend />
@@ -414,68 +553,121 @@ export function EventsMonthCalendar({
           ))}
         </div>
 
-        <div className="grid grid-cols-7 gap-px bg-[#ffd700]/20">
-          {cells.map((cell) => {
-            const items = byDay.get(cell.dateKey) ?? [];
-            const isToday = cell.dateKey === todayKey;
-            const hasFeatured = items.some(
-              (e) => e.category === "FEATURED_EVENTS" && e.status === "PUBLISHED"
-            );
-            const visible = items.slice(0, MAX_VISIBLE);
-            const hiddenCount = items.length - visible.length;
+        <div className="flex flex-col gap-px bg-[#ffd700]/20">
+          {weeks.map((week) => {
+            const segments = weekSegmentsFor(week, spans);
+            const laneCount = segments.reduce((max, segment) => Math.max(max, segment.lane + 1), 0);
+            const laneBlockPx = laneCount > 0 ? laneCount * LANE_HEIGHT_PX + (laneCount - 1) * LANE_GAP_PX : 0;
 
             return (
-              <div
-                key={cell.key}
-                className={[
-                  "min-h-[8.25rem] p-1.5 sm:p-2",
-                  cell.outsideMonth ? "bg-muted/50" : "bg-background",
-                  isToday ? "bg-[#ffd700]/15 ring-2 ring-inset ring-[#ffd700]" : "",
-                  items.length > 0 && !isToday && !cell.outsideMonth ? "bg-[#1ea7a0]/[0.06]" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
-                <div className="mb-1 flex items-center justify-between text-xs font-bold text-muted-foreground">
-                  <span
-                    className={
-                      isToday
-                        ? "text-[#1a3556] dark:text-[#ffd700]"
-                        : cell.outsideMonth
-                          ? "text-muted-foreground/60"
-                          : ""
-                    }
-                  >
-                    {cell.day}
-                  </span>
-                  {items.length > 0 ? (
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${hasFeatured ? "bg-[#e85d4c]" : "bg-[#1ea7a0]"}`}
-                      aria-hidden
-                    />
-                  ) : null}
-                </div>
-                <div className="flex flex-col gap-1">
-                  {visible.map((event) => {
-                    const start = eventStart(event);
-                    return (
-                      <CalendarEventChip
-                        key={event.id}
-                        event={event}
-                        href={hrefForEvent(event)}
-                        sportsBySlug={sportsBySlug}
-                        timeLabel={formatChipTime(start)}
-                        compact
-                        className={cell.outsideMonth ? "opacity-80" : ""}
-                      />
+              <div key={week[0]?.dateKey ?? "week"} className="relative grid grid-cols-7 gap-px">
+                {week.map((cell) => {
+                  const singles = byDay.get(cell.dateKey) ?? [];
+                  const covering = segments.filter(
+                    (segment) =>
+                      week[segment.startCol].dateKey <= cell.dateKey &&
+                      week[segment.endCol].dateKey >= cell.dateKey
+                  );
+                  const isToday = cell.dateKey === todayKey;
+                  const itemsCount = covering.length + singles.length;
+                  const hasFeatured =
+                    covering.some(
+                      (segment) =>
+                        segment.event.category === "FEATURED_EVENTS" &&
+                        segment.event.status === "PUBLISHED"
+                    ) ||
+                    singles.some(
+                      (e) => e.category === "FEATURED_EVENTS" && e.status === "PUBLISHED"
                     );
-                  })}
-                  {hiddenCount > 0 ? (
-                    <span className="px-1 text-[10px] font-bold text-[#1a3556] dark:text-[#ffd700]">
-                      +{hiddenCount} more
-                    </span>
-                  ) : null}
-                </div>
+                  const slotsLeft = Math.max(0, MAX_VISIBLE - covering.length);
+                  const visible = singles.slice(0, slotsLeft);
+                  const hiddenCount = itemsCount - covering.length - visible.length;
+
+                  return (
+                    <div
+                      key={cell.key}
+                      className={[
+                        "min-h-[8.25rem] p-1.5 sm:p-2",
+                        cell.outsideMonth ? "bg-muted/50" : "bg-background",
+                        isToday ? "bg-[#ffd700]/15 ring-2 ring-inset ring-[#ffd700]" : "",
+                        itemsCount > 0 && !isToday && !cell.outsideMonth ? "bg-[#1ea7a0]/[0.06]" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      <div className="mb-1 flex h-5 items-center justify-between text-xs font-bold text-muted-foreground">
+                        <span
+                          className={
+                            isToday
+                              ? "text-[#1a3556] dark:text-[#ffd700]"
+                              : cell.outsideMonth
+                                ? "text-muted-foreground/60"
+                                : ""
+                          }
+                        >
+                          {cell.day}
+                        </span>
+                        {itemsCount > 0 ? (
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${hasFeatured ? "bg-[#e85d4c]" : "bg-[#1ea7a0]"}`}
+                            aria-hidden
+                          />
+                        ) : null}
+                      </div>
+                      {laneBlockPx > 0 ? <div style={{ height: laneBlockPx }} aria-hidden /> : null}
+                      <div className="flex flex-col gap-1">
+                        {visible.map((event) => {
+                          const start = eventStart(event);
+                          return (
+                            <CalendarEventChip
+                              key={event.id}
+                              event={event}
+                              href={hrefForEvent(event)}
+                              sportsBySlug={sportsBySlug}
+                              timeLabel={formatChipTime(start)}
+                              compact
+                              className={cell.outsideMonth ? "opacity-80" : ""}
+                            />
+                          );
+                        })}
+                        {hiddenCount > 0 ? (
+                          <span className="px-1 text-[10px] font-bold text-[#1a3556] dark:text-[#ffd700]">
+                            +{hiddenCount} more
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {segments.map((segment) => {
+                  const colSpan = segment.endCol - segment.startCol + 1;
+                  const left = `calc(${(segment.startCol / 7) * 100}% + 4px)`;
+                  const width = `calc(${(colSpan / 7) * 100}% - 8px)`;
+                  const top = DAY_HEADER_PX + 8 + segment.lane * (LANE_HEIGHT_PX + LANE_GAP_PX);
+                  const startLabel = segment.isEventStart
+                    ? formatChipTime(segment.start)
+                    : "continues";
+                  const endLabel = segment.isEventEnd ? `until ${formatChipTime(segment.end)}` : "";
+
+                  return (
+                    <Link
+                      key={`${segment.event.id}-${week[0].dateKey}`}
+                      href={hrefForEvent(segment.event)}
+                      className={`absolute z-[1] flex items-center overflow-hidden border border-white/20 px-1.5 py-1 font-semibold text-white shadow-sm transition hover:-translate-y-px hover:shadow-md ${segment.isEventStart ? "rounded-l-md" : "rounded-l-none"} ${segment.isEventEnd ? "rounded-r-md" : "rounded-r-none"} ${chipClass(segment.event)}`}
+                      style={{ left, width, top, height: LANE_HEIGHT_PX }}
+                      title={segment.event.title}
+                    >
+                      <span className="min-w-0 flex-1 leading-tight">
+                        <span className="flex items-baseline justify-between gap-1 text-[10px] font-extrabold tracking-wide opacity-95">
+                          <span className="truncate">{startLabel}</span>
+                          {endLabel ? <span className="shrink-0">{endLabel}</span> : null}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11px]">{segment.event.title}</span>
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             );
           })}

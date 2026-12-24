@@ -3,7 +3,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
 import { Timestamp } from "firebase-admin/firestore";
 import { resolveEventSlug, occurrenceEventSlug } from "@/lib/events/slugify";
-import { chicagoDateKey, chicagoWallToUtc } from "@/lib/chicago-time";
+import { chicagoDateKey, parseClubDateTime } from "@/lib/chicago-time";
 import { rsvpCancelClosesAtForStart, rsvpWindowForStart } from "@/lib/rsvp-window";
 import { notifyEventMoved } from "@/lib/notify";
 import { weeklyDetailsEditLocked, weeklyOccurrenceFinished, chicagoTimeLabel, weeklyEventTraceLabel } from "@/lib/weekly-rsvp";
@@ -51,15 +51,10 @@ function millisOf(value: unknown): number | null {
     return null;
 }
 
-/** datetime-local (no zone) is club local time for weekly occurrences. */
-function parseEventDateTime(raw: unknown, asChicago: boolean): Timestamp | null {
-    if (raw === null || raw === undefined || raw === "") return null;
-    const s = String(raw);
-    if (asChicago && !s.endsWith("Z") && !/[+-]\d{2}:\d{2}$/.test(s)) {
-        return Timestamp.fromDate(chicagoWallToUtc(s));
-    }
-    const d = new Date(s);
-    return Number.isNaN(d.getTime()) ? null : Timestamp.fromDate(d);
+/** datetime-local (no zone) is club local time for weekly and featured events. */
+function parseEventDateTime(raw: unknown): Timestamp | null {
+    const d = parseClubDateTime(raw);
+    return d ? Timestamp.fromDate(d) : null;
 }
 
 export async function GET(
@@ -191,11 +186,11 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         }
 
         if (updateData.startTime) {
-            const parsed = parseEventDateTime(updateData.startTime, isWeekly);
+            const parsed = parseEventDateTime(updateData.startTime);
             if (parsed) updateData.startTime = parsed;
         }
         if (updateData.endTime) {
-            const parsed = parseEventDateTime(updateData.endTime, isWeekly);
+            const parsed = parseEventDateTime(updateData.endTime);
             if (parsed) updateData.endTime = parsed;
         }
 

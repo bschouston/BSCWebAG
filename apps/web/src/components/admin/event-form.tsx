@@ -229,10 +229,7 @@ export function EventForm({ initialData, isid, fromSeriesId, seriesEditId }: Eve
         return chicagoDatetimeLocal(d);
     };
 
-    const defaultStartTime =
-        initialData?.category === "WEEKLY_SPORTS"
-            ? formatWeeklyDate(initialData?.startTime)
-            : formatDate(initialData?.startTime);
+    const defaultStartTime = formatWeeklyDate(initialData?.startTime);
     const defaultRegStart = formatDate(initialData?.registrationStart) || (() => {
         if (!defaultStartTime) return "";
         const start = new Date(defaultStartTime);
@@ -251,10 +248,7 @@ export function EventForm({ initialData, isid, fromSeriesId, seriesEditId }: Eve
         sportId: initialData?.sportId || "",
         locationId: initialData?.locationId || "",
         startTime: defaultStartTime,
-        endTime:
-            initialData?.category === "WEEKLY_SPORTS"
-                ? formatWeeklyDate(initialData?.endTime)
-                : formatDate(initialData?.endTime),
+        endTime: formatWeeklyDate(initialData?.endTime),
         capacity: initialData?.capacity || 20,
         minCapacity: (initialData as { minCapacity?: number })?.minCapacity || 10,
         tokensMin: initialData?.tokensMin ?? initialData?.tokensMax ?? 0,
@@ -1146,13 +1140,11 @@ export function EventForm({ initialData, isid, fromSeriesId, seriesEditId }: Eve
                         render={({ field }) => (
                             <FormItem>
                                 <FormLabel>
-                                    {form.watch("category") === "WEEKLY_SPORTS"
-                                        ? fromSeriesId
-                                            ? "First occurrence date (America/Chicago)"
-                                            : isSeriesEdit
-                                              ? "Series start time (America/Chicago)"
-                                              : "Start Time (America/Chicago)"
-                                        : "Start Time"}
+                                    {form.watch("category") === "WEEKLY_SPORTS" && fromSeriesId
+                                        ? "First occurrence date (America/Chicago)"
+                                        : form.watch("category") === "WEEKLY_SPORTS" && isSeriesEdit
+                                          ? "Series start time (America/Chicago)"
+                                          : "Start Time (America/Chicago)"}
                                 </FormLabel>
                                 <FormControl>
                                     <Input
@@ -1218,9 +1210,7 @@ export function EventForm({ initialData, isid, fromSeriesId, seriesEditId }: Eve
                         render={({ field }) => (
                             <FormItem>
                                 <FormLabel>
-                                    {form.watch("category") === "WEEKLY_SPORTS"
-                                        ? "End Time (America/Chicago)"
-                                        : "End Time"}
+                                    End Time (America/Chicago)
                                 </FormLabel>
                                 <FormControl>
                                     <Input

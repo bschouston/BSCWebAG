@@ -6,6 +6,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { resolveEventSlug } from "@/lib/events/slugify";
 import { parseWeeklyTokenHold } from "@/lib/weekly-token-limits";
 import { chicagoDayBounds, parseYmdParam } from "@/lib/ymd-range";
+import { parseClubDateTime } from "@/lib/chicago-time";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,28 @@ function eventStartMs(data: FirebaseFirestore.DocumentData): number | null {
     const t = new Date(iso).getTime();
     return Number.isNaN(t) ? null : t;
 }
+
+function eventEndMs(data: FirebaseFirestore.DocumentData): number | null {
+    const iso = toIso(data.endTime) ?? toIso(data.startTime);
+    if (!iso) return null;
+    const t = new Date(iso).getTime();
+    return Number.isNaN(t) ? null : t;
+}
+
+/** True when the event interval overlaps the inclusive calendar range. */
+function eventOverlapsRange(
+    data: FirebaseFirestore.DocumentData,
+    rangeStartMs: number,
+    rangeEndMs: number
+): boolean {
+    const startMs = eventStartMs(data);
+    const endMs = eventEndMs(data);
+    if (startMs == null || endMs == null) return false;
+    return startMs <= rangeEndMs && endMs >= rangeStartMs;
+}
+
+/** Club tournaments that start before the visible grid still belong on that month. */
+const CALENDAR_OVERLAP_LOOKBACK_MS = 14 * 86_400_000;
 
 /** Accept Firestore Timestamp, Date, or ISO string. */
 function toIso(value: unknown): string | null {
@@ -101,8 +124,11 @@ export async function GET(request: Request) {
         const byId = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
 
         if (useRange && rangeStart && rangeEnd) {
-            const startTs = Timestamp.fromDate(rangeStart);
+            const lookbackStart = new Date(rangeStart.getTime() - CALENDAR_OVERLAP_LOOKBACK_MS);
+            const startTs = Timestamp.fromDate(lookbackStart);
             const endTs = Timestamp.fromDate(rangeEnd);
+            const rangeStartMs = rangeStart.getTime();
+            const rangeEndMs = rangeEnd.getTime();
             try {
                 const query = isAdmin
                     ? eventsRef
@@ -116,9 +142,11 @@ export async function GET(request: Request) {
                           .orderBy("startTime", "asc");
                 const snap = await query.get();
                 for (const doc of snap.docs) {
-                    const status = String(doc.data().status || "");
+                    const data = doc.data();
+                    const status = String(data.status || "");
                     if (CALENDAR_HIDDEN_STATUSES.has(status)) continue;
                     if (!isAdmin && !PUBLIC_CALENDAR_STATUSES.has(status)) continue;
+                    if (!eventOverlapsRange(data, rangeStartMs, rangeEndMs)) continue;
                     byId.set(doc.id, doc);
                 }
             } catch (queryError: unknown) {
@@ -131,15 +159,12 @@ export async function GET(request: Request) {
                     const snap = isAdmin
                         ? await eventsRef.get()
                         : await eventsRef.where("isPublic", "==", true).get();
-                    const startMs = rangeStart.getTime();
-                    const endMs = rangeEnd.getTime();
                     for (const doc of snap.docs) {
                         const d = doc.data();
                         const status = String(d.status || "");
                         if (CALENDAR_HIDDEN_STATUSES.has(status)) continue;
                         if (!isAdmin && !PUBLIC_CALENDAR_STATUSES.has(status)) continue;
-                        const ms = eventStartMs(d);
-                        if (ms == null || ms < startMs || ms > endMs) continue;
+                        if (!eventOverlapsRange(d, rangeStartMs, rangeEndMs)) continue;
                         byId.set(doc.id, doc);
                     }
                 } else {
@@ -276,14 +301,20 @@ export async function POST(request: Request) {
             );
         }
 
+        const startDate = parseClubDateTime(body.startTime);
+        const endDate = parseClubDateTime(body.endTime);
+        if (!startDate || !endDate) {
+            return NextResponse.json({ error: "Invalid start or end time" }, { status: 400 });
+        }
+
         const newEvent = {
             title: body.title,
             description: body.description ?? "",
             category: body.category ?? "WEEKLY_SPORTS",
             sportId: body.sportId,
             locationId: body.locationId ?? null,
-            startTime: Timestamp.fromDate(new Date(body.startTime)),
-            endTime: Timestamp.fromDate(new Date(body.endTime)),
+            startTime: Timestamp.fromDate(startDate),
+            endTime: Timestamp.fromDate(endDate),
             capacity: Number(body.capacity ?? 20),
             tokensMin,
             tokensMax,

@@ -18,6 +18,8 @@ function tzOffsetMs(date: Date, timeZone: string): number {
   return asUtc - date.getTime();
 }
 
+const HAS_EXPLICIT_ZONE = /(?:Z|[+-]\d{2}:\d{2})$/i;
+
 /** Interpret a wall-clock datetime in America/Chicago as a UTC Date. */
 export function chicagoWallToUtc(localIso: string): Date {
   const trimmed = localIso.length === 16 ? `${localIso}:00` : localIso;
@@ -32,6 +34,22 @@ export function chicagoWallToUtc(localIso: string): Date {
     return new Date(utcGuess.getTime() - offset2);
   }
   return adjusted;
+}
+
+/**
+ * Parse an event datetime. Zoneless `datetime-local` values are America/Chicago
+ * wall clock. Strings that already include `Z` or an offset stay absolute.
+ */
+export function parseClubDateTime(raw: unknown): Date | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  if (!HAS_EXPLICIT_ZONE.test(s) && s.includes("T")) {
+    const d = chicagoWallToUtc(s);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 export function addUnit(from: Date, amount: number, unit: DurationUnit): Date {

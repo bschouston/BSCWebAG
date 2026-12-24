@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useAuth } from "@/lib/auth-context";
 import { UserNav } from "@/components/user-nav";
 import { useState, useEffect } from "react";
-import { collection, query, where, getDocs, orderBy, limit } from "firebase/firestore";
+import { collection, query, where, getDocs, orderBy } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { ModeToggle } from "@/components/mode-toggle";
 import { MobileNav } from "@/components/layout/mobile-nav";
@@ -72,8 +72,7 @@ export function Navbar() {
             where("category", "==", "FEATURED_EVENTS"),
             where("status", "==", "PUBLISHED"),
             where("isPublic", "==", true),
-            orderBy("startTime", "asc"),
-            limit(2)
+            orderBy("startTime", "asc")
           )
         );
         const events = eventsSnap.docs
