@@ -414,6 +414,8 @@ export async function POST(request: NextRequest) {
                                   : `RSVP package purchase: ${tokenAmount} tokens`,
                         idempotencyKey: `${purpose}_${pi.id}`,
                         stripePaymentIntentId: pi.id,
+                        stripeLivemode: pi.livemode === true,
+                        stripeAmountPaid: (pi.amount_received || pi.amount || 0) / 100,
                         meta: {
                             via: "webhook",
                             ...paidMintMeta(pi.amount_received || pi.amount || 0, tokenAmount, pi.currency ?? "usd"),

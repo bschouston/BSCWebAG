@@ -38,6 +38,8 @@ export type TokenLedgerEntryInput = {
   rsvpId?: string | null;
   counterpartyUid?: string | null;
   stripePaymentIntentId?: string | null;
+  stripeLivemode?: boolean | null;
+  stripeAmountPaid?: number | null;
   transferId?: string | null;
   adminUid?: string | null;
   meta?: Record<string, unknown>;
@@ -101,6 +103,10 @@ export async function applyTokenLedgerInTransaction(
     rsvpId: input.rsvpId ?? null,
     counterpartyUid: input.counterpartyUid ?? null,
     stripePaymentIntentId: input.stripePaymentIntentId ?? null,
+    ...(typeof input.stripeLivemode === "boolean" ? { stripeLivemode: input.stripeLivemode } : {}),
+    ...(typeof input.stripeAmountPaid === "number" && Number.isFinite(input.stripeAmountPaid)
+      ? { stripeAmountPaid: input.stripeAmountPaid }
+      : {}),
     transferId: input.transferId ?? null,
     adminUid: input.adminUid ?? null,
     meta: input.meta ?? {},

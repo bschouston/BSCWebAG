@@ -90,7 +90,9 @@ export function normalizeLedgerTx(id: string, data: Record<string, unknown>): No
 function dollarsEligible(tx: NormalizedLedgerTx, mode: TokenReportDollarsMode): boolean {
   if (tx.dollars == null) return false;
   if (mode === "all") return true;
-  if (mode === "live") return tx.livemode === true;
+  // Older paid credits stored the charge but never wrote stripeLivemode.
+  // Treat a missing flag as live unless the row is explicitly sandbox.
+  if (mode === "live") return tx.livemode !== false;
   return tx.livemode === false;
 }
 

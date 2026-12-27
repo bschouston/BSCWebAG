@@ -34,6 +34,8 @@ export async function creditTokenPurchaseFromCheckout(session: Stripe.Checkout.S
       typeof session.payment_intent === "string"
         ? session.payment_intent
         : session.payment_intent?.id ?? null,
+    stripeLivemode: session.livemode === true,
+    stripeAmountPaid: (session.amount_total ?? 0) / 100,
     meta: {
       packageId,
       packageLabel,

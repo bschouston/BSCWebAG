@@ -135,6 +135,8 @@ async function chargeOffSessionAndCredit(opts: {
     description: opts.description,
     idempotencyKey: `${opts.purpose}_${pi.id}`,
     stripePaymentIntentId: pi.id,
+    stripeLivemode: pi.livemode === true,
+    stripeAmountPaid: (pi.amount_received || pi.amount || opts.amountCents) / 100,
     eventId: opts.eventId ?? null,
     meta: {
       ...(opts.meta ?? {}),
