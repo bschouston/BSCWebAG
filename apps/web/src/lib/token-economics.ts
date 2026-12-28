@@ -463,6 +463,8 @@ export function groupWeeklyEconomicsRows(
     seriesLabel: (seriesId: string) => string;
     weekKey: (iso: string | null) => string;
     monthKey: (iso: string | null) => string;
+    weekLabel?: (key: string) => string;
+    monthLabel?: (key: string) => string;
   }
 ): Array<{
   key: string;
@@ -507,10 +509,10 @@ export function groupWeeklyEconomicsRows(
       label = r.seriesId ? labels.seriesLabel(r.seriesId) : r.title || key;
     } else if (groupBy === "week") {
       key = labels.weekKey(r.startIso);
-      label = key;
+      label = labels.weekLabel?.(key) ?? key;
     } else {
       key = labels.monthKey(r.startIso);
-      label = key;
+      label = labels.monthLabel?.(key) ?? key;
     }
     const a = map.get(key) ?? {
       key,
@@ -545,7 +547,14 @@ export function groupWeeklyEconomicsRows(
       ...a,
       profitUsd: a.costEvents > 0 ? a.valueUsd - a.actualCostUsd : null,
     }))
-    .sort((x, y) => y.valueUsd - x.valueUsd);
+    .sort((x, y) => {
+      if (groupBy === "week" || groupBy === "month") {
+        if (x.key === "unknown") return 1;
+        if (y.key === "unknown") return -1;
+        return y.key.localeCompare(x.key);
+      }
+      return y.valueUsd - x.valueUsd;
+    });
 }
 
 export function parseActualCostUsd(raw: unknown): { ok: true; value: number | null } | { ok: false; error: string } {

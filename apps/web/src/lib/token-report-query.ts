@@ -173,7 +173,7 @@ export const TOKEN_REPORT_PRESETS: TokenReportPreset[] = [
   {
     id: "weekly_economics",
     label: "Weekly economics",
-    patch: { groupBy: "event", reasons: [], metric: "dollars" },
+    patch: { groupBy: "week", reasons: [], metric: "dollars" },
   },
 ];
 
@@ -463,7 +463,7 @@ export function parseTokenReportQuestion(
     patch.focus = "events";
   } else if (/\bcost\b|\bprofit\b|\bdeficit\b|\bweekly economics\b|\bp&l\b|\bpnl\b/.test(q)) {
     patch.reasons = [];
-    patch.groupBy = "event";
+    patch.groupBy = "week";
     patch.metric = "dollars";
     patch.focus = "weekly_economics";
   } else if (/\bdollar|\brevenue|\bearn|\b\$\b|\bprice\b/.test(q)) {

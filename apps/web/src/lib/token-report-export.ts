@@ -208,6 +208,7 @@ export function tokenReportToCsv(report: TokenReportResponse): string {
       "",
       "Weekly events detail",
       csvRow([
+        "Week",
         "When",
         "Title",
         "Sport",
@@ -220,8 +221,9 @@ export function tokenReportToCsv(report: TokenReportResponse): string {
         "Profit $",
         "Snapshot",
       ]),
-      ...we.rows.map((r) =>
+      ...we.weeks.flatMap((w) => w.events.map((r) =>
         csvRow([
+          w.label,
           r.startIso,
           r.title,
           r.sportId,
@@ -234,7 +236,7 @@ export function tokenReportToCsv(report: TokenReportResponse): string {
           r.profitUsd ?? "",
           r.fromSnapshot ? "yes" : "no",
         ])
-      )
+      ))
     );
   }
   if (sections.has("topBalances")) {

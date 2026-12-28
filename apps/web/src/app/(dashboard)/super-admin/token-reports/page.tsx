@@ -728,7 +728,8 @@ export default function TokenReportsPage() {
                   />
                 </div>
 
-                {report.weeklyEconomics.groups.length > 0 ? (
+                {report.weeklyEconomics.groups.length > 0 &&
+                report.weeklyEconomics.groupBy !== "week" ? (
                   <div>
                     <p className="mb-2 text-xs font-medium text-[#8a6d00] dark:text-[#ffd700]">
                       By {report.weeklyEconomics.groupBy}
@@ -764,54 +765,97 @@ export default function TokenReportsPage() {
                       </TableBody>
                     </Table>
                   </div>
+                ) : null}
+
+                {report.weeklyEconomics.weeks.length > 0 ? (
+                  <div className="space-y-4">
+                    <p className="text-xs font-medium text-[#8a6d00] dark:text-[#ffd700]">
+                      By week (Mon–Sun, Chicago)
+                    </p>
+                    {report.weeklyEconomics.weeks.map((w) => (
+                      <section key={w.key} className="overflow-hidden rounded-lg border border-border">
+                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border bg-muted/40 px-4 py-3">
+                          <div>
+                            <h3 className="text-sm font-semibold text-[#1a3556] dark:text-white">
+                              {w.label}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              {fmtN(w.eventCount)} {w.eventCount === 1 ? "event" : "events"} ·{" "}
+                              {fmtN(w.tokensNet)} tokens · L {fmtN(w.tokensLegacy)} / P{" "}
+                              {fmtN(w.tokensPurchased)} / F {fmtN(w.tokensFree)}
+                              {w.missingCost > 0 ? ` · ${fmtN(w.missingCost)} missing cost` : ""}
+                            </p>
+                          </div>
+                          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-right">
+                            <div>
+                              <dt className="text-xs text-[#8a6d00] dark:text-[#ffd700]">Value</dt>
+                              <dd className="text-sm font-semibold tabular-nums text-foreground">
+                                {fmtUsd(w.valueUsd)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-[#8a6d00] dark:text-[#ffd700]">Cost</dt>
+                              <dd className="text-sm font-semibold tabular-nums text-foreground">
+                                {fmtUsd(w.costEvents > 0 ? w.actualCostUsd : null)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-[#8a6d00] dark:text-[#ffd700]">Profit</dt>
+                              <dd className="text-sm font-semibold tabular-nums text-foreground">
+                                {fmtUsd(w.profitUsd)}
+                              </dd>
+                            </div>
+                          </dl>
+                        </div>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead className="pl-4">Event</TableHead>
+                              <TableHead className="text-right">L / P / F</TableHead>
+                              <TableHead className="text-right">Value</TableHead>
+                              <TableHead className="text-right">Cost</TableHead>
+                              <TableHead className="pr-4 text-right">Profit</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {w.events.map((r) => (
+                              <TableRow key={r.eventId}>
+                                <TableCell className="pl-4 font-medium text-foreground">
+                                  <div>{r.title}</div>
+                                  <div className="text-xs text-muted-foreground">
+                                    {r.startIso
+                                      ? new Date(r.startIso).toLocaleDateString("en-US", {
+                                          timeZone: "America/Chicago",
+                                          weekday: "short",
+                                          month: "short",
+                                          day: "numeric",
+                                        })
+                                      : "—"}
+                                    {r.fromSnapshot ? " · locked" : ""}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="text-right tabular-nums text-muted-foreground">
+                                  {fmtN(r.tokensLegacy)} / {fmtN(r.tokensPurchased)} / {fmtN(r.tokensFree)}
+                                </TableCell>
+                                <TableCell className="text-right tabular-nums text-foreground">
+                                  {fmtUsd(r.valueUsd)}
+                                </TableCell>
+                                <TableCell className="text-right tabular-nums text-foreground">
+                                  {fmtUsd(r.actualCostUsd)}
+                                </TableCell>
+                                <TableCell className="pr-4 text-right tabular-nums text-foreground">
+                                  {fmtUsd(r.profitUsd)}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </section>
+                    ))}
+                  </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">No weekly events in this range.</p>
                 )}
-
-                {report.weeklyEconomics.rows.length > 0 &&
-                report.weeklyEconomics.groupBy === "event" ? (
-                  <div>
-                    <p className="mb-2 text-xs font-medium text-[#8a6d00] dark:text-[#ffd700]">
-                      Per event detail
-                    </p>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Event</TableHead>
-                          <TableHead className="text-right">L / P / F</TableHead>
-                          <TableHead className="text-right">Value</TableHead>
-                          <TableHead className="text-right">Cost</TableHead>
-                          <TableHead className="text-right">Profit</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {report.weeklyEconomics.rows.slice(0, 80).map((r) => (
-                          <TableRow key={r.eventId}>
-                            <TableCell className="font-medium text-foreground">
-                              <div>{r.title}</div>
-                              <div className="text-xs text-muted-foreground">
-                                {r.startIso
-                                  ? new Date(r.startIso).toLocaleDateString("en-US", {
-                                      month: "short",
-                                      day: "numeric",
-                                      year: "numeric",
-                                    })
-                                  : "—"}
-                                {r.fromSnapshot ? " · locked" : ""}
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums text-muted-foreground">
-                              {fmtN(r.tokensLegacy)} / {fmtN(r.tokensPurchased)} / {fmtN(r.tokensFree)}
-                            </TableCell>
-                            <TableCell className="text-right">{fmtUsd(r.valueUsd)}</TableCell>
-                            <TableCell className="text-right">{fmtUsd(r.actualCostUsd)}</TableCell>
-                            <TableCell className="text-right">{fmtUsd(r.profitUsd)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                ) : null}
               </CardContent>
             </Card>
           ) : null}
