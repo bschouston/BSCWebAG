@@ -15,7 +15,7 @@ export async function POST(
 
   try {
     const { tournamentId } = await params;
-    const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+    const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "sync");
     if (readOnly) return readOnly;
     const adminDb = getAdminDb();
     const tournamentSnap = await adminDb.collection("tournaments").doc(tournamentId).get();

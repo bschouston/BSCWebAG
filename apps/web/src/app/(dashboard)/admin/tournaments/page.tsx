@@ -19,6 +19,8 @@ type EventRow = {
   registrationFormId?: string | null;
 };
 
+type ListTab = "active" | "draft" | "completed" | "archived" | "all";
+
 type TournamentRow = {
   id: string;
   name: string;
@@ -28,7 +30,7 @@ type TournamentRow = {
 
 export default function AdminTournamentsPage() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<"active" | "archived" | "all">("active");
+  const [tab, setTab] = useState<ListTab>("active");
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<TournamentRow[]>([]);
   const [featured, setFeatured] = useState<EventRow[]>([]);
@@ -38,8 +40,7 @@ export default function AdminTournamentsPage() {
 
   const filtered = useMemo(() => {
     if (tab === "all") return rows;
-    if (tab === "archived") return rows.filter((r) => r.status === "ARCHIVED");
-    return rows.filter((r) => r.status === "ACTIVE");
+    return rows.filter((r) => r.status === tab.toUpperCase());
   }, [rows, tab]);
 
   useEffect(() => {
@@ -109,7 +110,7 @@ export default function AdminTournamentsPage() {
       // Remove from featured convert list
       setFeatured((prev) => prev.filter((e) => e.id !== body.eventId));
       setConvertEvent(null);
-      setTab("active");
+      setTab("draft");
       window.dispatchEvent(new CustomEvent("bsc:tournaments-changed"));
 
       // Open manage tournament in a new tab
@@ -184,9 +185,11 @@ export default function AdminTournamentsPage() {
         authToken={authToken}
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "active" | "archived" | "all")}>
-        <TabsList>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as ListTab)}>
+        <TabsList className="flex h-auto flex-wrap">
           <TabsTrigger value="active">Active</TabsTrigger>
+          <TabsTrigger value="draft">Draft</TabsTrigger>
+          <TabsTrigger value="completed">Completed</TabsTrigger>
           <TabsTrigger value="archived">Archived</TabsTrigger>
           <TabsTrigger value="all">All</TabsTrigger>
         </TabsList>
@@ -231,7 +234,7 @@ export default function AdminTournamentsPage() {
                         {t.status}
                       </Badge>
                       <Link href={`/admin/tournaments/${t.id}/players`}>
-                        <Button variant="outline">Manage tournament</Button>
+                        <Button variant="outline">{t.status === "ARCHIVED" ? "View tournament" : "Manage tournament"}</Button>
                       </Link>
                     </div>
                   </CardContent>

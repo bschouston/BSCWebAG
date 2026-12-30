@@ -65,7 +65,7 @@ export async function GET(
     tournament: {
       id: snap.id,
       ...data,
-      name: livePageTitle(
+      name: typeof data.archivedTitle === "string" ? data.archivedTitle : livePageTitle(
         registrationNavTitle(rawName, registrationFormType),
         data.statTrackerId
       ),
@@ -203,18 +203,10 @@ export async function PATCH(
   }
 
   if (body.status !== undefined) {
-    const allowed = ["DRAFT", "ACTIVE", "ARCHIVED"] as const;
-    if (typeof body.status !== "string" || !allowed.includes(body.status as (typeof allowed)[number])) {
-      return NextResponse.json(
-        { error: "status must be DRAFT, ACTIVE, or ARCHIVED" },
-        { status: 400 }
-      );
-    }
-    updates.status = body.status;
-    // Archiving should take the tournament off the public live list.
-    if (body.status === "ARCHIVED") {
-      updates.publicLiveEnabled = false;
-    }
+    return NextResponse.json(
+      { error: "Use the tournament lifecycle controls to change status. Refresh the page and try again." },
+      { status: 400 }
+    );
   }
 
   if (Object.keys(updates).length === 0) {
@@ -254,11 +246,12 @@ export async function PATCH(
 
   try {
     await adminDb.runTransaction(async (t) => {
-      assertSnapshotWritable(await t.get(tournamentRef), "admin");
+      const current = await t.get(tournamentRef);
+      assertSnapshotWritable(current, "admin");
       t.update(tournamentRef, updates);
     });
   } catch (err) {
-    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse(err);
     throw err;
   }
   return NextResponse.json({ ok: true });

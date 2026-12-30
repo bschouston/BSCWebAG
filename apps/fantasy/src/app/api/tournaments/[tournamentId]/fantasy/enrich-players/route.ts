@@ -1,4 +1,4 @@
-import { canWriteTournament } from "@bsc/shared/tournament-guard";
+import { tournamentWriteBlock } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import type { DocumentReference, DocumentSnapshot, Firestore } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -44,7 +44,7 @@ export async function POST(
   }
 
   const tournament = tournamentSnap.data() as Record<string, unknown>;
-  if (!canWriteTournament(tournament.status, "fantasy")) {
+  if (!!tournamentWriteBlock(tournament, "fantasy")) {
     return NextResponse.json({ ok: true, enriched: 0, reason: "read_only" });
   }
   if (tournament.playerProfile && typeof tournament.playerProfile === "object") {

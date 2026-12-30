@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   assertTournamentWritable,
+  canSealTournament,
   canWriteTournament,
+  tournamentWriteBlock,
+  type TournamentWriteCapability,
   guardTournamentWrite,
   isTournamentReadOnlyError,
 } from "../packages/shared/src/tournament-guard";
@@ -13,7 +16,22 @@ const fakeDb = (data?: { status?: unknown }) => ({
   collection: () => ({ doc: () => ({ get: async () => ({ exists: !!data, data: () => data }) }) }),
 });
 
+const CAPS: TournamentWriteCapability[] = ["admin", "capture", "fantasy", "sync", "rebuild", "maintenance"];
+
 describe("write policy", () => {
+  it("allows only admin corrections once completed", () => {
+    for (const c of CAPS) expect(canWriteTournament("COMPLETED", c)).toBe(c === "admin" || c === "rebuild");
+  });
+  it("blocks everything while frozen", () => {
+    for (const c of CAPS) expect(tournamentWriteBlock({ status: "COMPLETED", archiveFreeze: { attemptId: "a" } }, c)).toMatch(/frozen/);
+  });
+  it("seals only finished, unsealed tournaments", () => {
+    expect(canSealTournament({ status: "COMPLETED" })).toBe(true);
+    expect(canSealTournament({ status: "ARCHIVED" })).toBe(true);
+    expect(canSealTournament({ status: "ACTIVE" })).toBe(false);
+    expect(canSealTournament({ status: "DRAFT" })).toBe(false);
+    expect(canSealTournament({ status: "ARCHIVED", archiveSealedAt: "x" })).toBe(false);
+  });
   it("blocks only archived tournaments", async () => {
     expect(canWriteTournament("ARCHIVED", "admin")).toBe(false);
     for (const s of ["DRAFT", "ACTIVE", undefined]) expect(canWriteTournament(s, "capture")).toBe(true);
@@ -28,7 +46,7 @@ describe("guard coverage", () => {
   const handlers = writeHandlers();
   it("finds the tournament write handlers", () => expect(handlers.length).toBeGreaterThanOrEqual(40));
   it.each(handlers.map((h) => [`${h.method} ${h.file}`, h] as const))("%s checks tournament state", (_, h) => {
-    expect(h.body).toMatch(/(guardTournamentWrite|assertTournamentWritable|isTournamentWritable|canWriteTournament)\(/);
+    expect(h.body).toMatch(/(guardTournamentWrite|assertTournamentWritable|isTournamentWritable|canWriteTournament|tournamentWriteBlock)\(/);
   });
 
   it("knows every file that touches tournament data", () => {
@@ -41,6 +59,8 @@ describe("guard coverage", () => {
       "apps/web/src/app/api/admin/tournaments/convert/route.ts",
       "apps/web/src/lib/tournament-delete-context.ts",
       "apps/tracker/src/lib/tracker-audit.ts",
+      "apps/web/src/app/(dashboard)/admin/tournaments/[tournamentId]/layout.tsx",
+      "apps/web/src/lib/archive/source.ts",
     ]);
     const guarded = new Set(handlers.map((h) => h.file));
     const files = ["web", "tracker", "fantasy"].flatMap((app) =>

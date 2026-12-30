@@ -124,7 +124,12 @@ export async function runLifecycle(tokens: Tokens, status: string) {
   await web("POST", "/schedule/generate", {}, { action: "preview", config: schedule });
   await web("POST", "/schedule/generate", {}, { action: "apply", config: schedule });
   await snap("scheduled");
-  await web("PATCH", "", {}, { status: "ARCHIVED" });
+  if (process.env.BSC_SOURCE_ROOT) await web("PATCH", "", {}, { status: "ARCHIVED" });
+  else {
+    const life = "admin/tournaments/[tournamentId]/lifecycle";
+    if (status === "DRAFT") await step("web", "POST", life, {}, { action: "activate" });
+    await step("web", "POST", life, {}, { action: "complete" });
+  }
   snapshots.final = (await ref.get()).data();
 
   // Convert and undo

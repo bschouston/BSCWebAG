@@ -58,6 +58,7 @@ async function resolveTournamentNames(
     const raw = String(linked?.title ?? t.name ?? "Tournament");
     const statTrackerId =
       typeof t.statTrackerId === "string" ? t.statTrackerId : undefined;
+    if (typeof t.archivedTitle === "string") return { ...t, name: t.archivedTitle };
     return {
       ...t,
       name: livePageTitle(
@@ -139,10 +140,10 @@ export async function POST(req: NextRequest) {
     const name = String(body?.name ?? "").trim();
     // Creating a tournament should create/publish a Live page by default.
     const status = String(body?.status ?? "ACTIVE").trim();
-    const allowedStatus = ["DRAFT", "ACTIVE", "ARCHIVED"] as const;
+    const allowedStatus = ["DRAFT", "ACTIVE"] as const;
     if (!allowedStatus.includes(status as (typeof allowedStatus)[number])) {
       return NextResponse.json(
-        { error: "status must be DRAFT, ACTIVE, or ARCHIVED" },
+        { error: "status must be DRAFT or ACTIVE" },
         { status: 400 }
       );
     }

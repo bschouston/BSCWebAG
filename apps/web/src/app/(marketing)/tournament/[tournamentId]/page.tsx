@@ -1,4 +1,7 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArchiveViewer } from "@/components/archive/archive-viewer";
+import { getPublicArchive } from "@/lib/archive/seal";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { TournamentTabs } from "@/components/tournament/tournament-tabs";
 import { MISSING_STAT_TRACKER_MESSAGE } from "@bsc/shared";
@@ -19,6 +22,18 @@ export default async function PublicTournamentPage({
   if (!snap.exists) notFound();
 
   const t = snap.data() as any;
+  if (t.archiveSealedAt) {
+    const archive = await getPublicArchive(adminDb, tournamentId);
+    if (!archive) notFound();
+    return (
+      <div className="min-h-screen bg-background">
+        <div className="container mx-auto max-w-screen-xl space-y-4 px-4 py-8 md:py-10 lg:px-8">
+          <Link href="/results" className="text-sm text-muted-foreground hover:underline">← All results</Link>
+          <ArchiveViewer archive={archive} />
+        </div>
+      </div>
+    );
+  }
   const liveEnabled = t.publicLiveEnabled !== false;
   if (t.status !== "ACTIVE" || !liveEnabled) notFound();
 

@@ -16,6 +16,38 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmTypeDeleteDialog } from "@/components/tournament/confirm-type-delete-dialog";
 
+type Action = "activate" | "complete" | "reopen";
+
+const ACTIONS: Record<string, { action: Action; label: string; title: string; body: string; next: string }> = {
+  DRAFT: {
+    action: "activate",
+    label: "Activate",
+    title: "Activate this tournament?",
+    body: "Its public live page turns on, and it becomes available to tracker tablets and fantasy players.",
+    next: "ACTIVE",
+  },
+  ACTIVE: {
+    action: "complete",
+    label: "Mark completed",
+    title: "Mark this tournament completed?",
+    body: "The public live page is hidden, and tablets, fantasy edits, and registration sync stop. Admins can still make corrections or reopen it.",
+    next: "COMPLETED",
+  },
+  COMPLETED: {
+    action: "reopen",
+    label: "Reopen",
+    title: "Reopen this tournament?",
+    body: "Tablets, fantasy edits, and registration sync work again, and the public live page returns to its earlier setting.",
+    next: "ACTIVE",
+  },
+};
+
+const NOTICES: Record<string, string> = {
+  DRAFT: "This is a draft. Only admins can see it until you activate it.",
+  COMPLETED: "Completed. Tablets, fantasy edits, and registration sync are stopped.",
+  ARCHIVED: "This tournament is archived and read-only.",
+};
+
 type TournamentMeta = {
   id: string;
   name: string;
@@ -23,8 +55,8 @@ type TournamentMeta = {
   eventId?: string | null;
 };
 
-export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) {
-  const { user } = useAuth();
+export function TournamentHubHeader({ tournamentId, frozen = false }: { tournamentId: string; frozen?: boolean }) {
+  const { user, profile } = useAuth();
   const router = useRouter();
   const [tournament, setTournament] = useState<TournamentMeta | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,23 +92,29 @@ export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) 
     };
   }, [tournamentId, user]);
 
-  const setStatus = async (status: "ARCHIVED") => {
+  const transition = tournament ? ACTIONS[tournament.status] : undefined;
+  const canSeal =
+    profile?.role === "SUPER_ADMIN" && (tournament?.status === "COMPLETED" || tournament?.status === "ARCHIVED");
+
+  const setStatus = async () => {
+    if (!transition) return;
     setBusy(true);
     setError(null);
     try {
       const token = await user?.getIdToken();
-      const res = await fetch(`/api/tournaments/${tournamentId}`, {
-        method: "PATCH",
+      const res = await fetch(`/api/admin/tournaments/${tournamentId}/lifecycle`, {
+        method: "POST",
         headers: {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ action: transition.action }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error ?? "Failed to update status");
-      setTournament((prev) => (prev ? { ...prev, status } : prev));
+      setTournament((prev) => (prev ? { ...prev, status: transition.next } : prev));
       window.dispatchEvent(new CustomEvent("bsc:tournaments-changed"));
+      window.dispatchEvent(new CustomEvent("bsc:tournament-status"));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to update status");
     } finally {
@@ -139,17 +177,17 @@ export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) 
           ) : null}
         </div>
         {error ? <p className="text-sm text-destructive mt-1">{error}</p> : null}
-        {tournament?.status === "ARCHIVED" ? (
-          <p className="text-sm text-muted-foreground mt-1">
-            This tournament is archived and read-only.
-          </p>
+        {frozen ? (
+          <p className="text-sm text-muted-foreground mt-1">Frozen for archiving. Changes are paused until sealing finishes or is cancelled.</p>
+        ) : tournament && NOTICES[tournament.status] ? (
+          <p className="text-sm text-muted-foreground mt-1">{NOTICES[tournament.status]}</p>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" asChild>
           <Link href="/admin/trackers">Tracker Logins</Link>
         </Button>
-        {tournament?.eventId && tournament.status !== "ARCHIVED" ? (
+        {tournament?.eventId && !frozen && (tournament.status === "DRAFT" || tournament.status === "ACTIVE") ? (
           <Button
             variant="outline"
             size="sm"
@@ -159,27 +197,23 @@ export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) 
             Undo convert
           </Button>
         ) : null}
-        {tournament?.status === "ARCHIVED" ? null : (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy || !tournament}
-            onClick={() => setArchiveOpen(true)}
-          >
-            Archive
+        {transition && !frozen ? (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setArchiveOpen(true)}>
+            {transition.label}
           </Button>
-        )}
+        ) : null}
+        {canSeal ? (
+          <Button size="sm" asChild className="bg-[#1a3556] text-white dark:bg-[#ffd700] dark:text-[#122540]">
+            <Link href={`/admin/tournaments/${tournamentId}/seal`}>{frozen ? "Continue sealing" : "Seal archive"}</Link>
+          </Button>
+        ) : null}
       </div>
 
       <Dialog open={archiveOpen} onOpenChange={(open) => !busy && setArchiveOpen(open)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Archive this tournament?</DialogTitle>
-            <DialogDescription>
-              &ldquo;{tournament?.name ?? "This tournament"}&rdquo; will be hidden from the public
-              and become read-only. Its teams, matches, and stats can&apos;t be changed afterward,
-              and it can&apos;t be unarchived.
-            </DialogDescription>
+            <DialogTitle>{transition?.title}</DialogTitle>
+            <DialogDescription>{transition?.body}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setArchiveOpen(false)}>
@@ -188,9 +222,9 @@ export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) 
             <Button
               className="bg-[#1a3556] text-white dark:bg-[#ffd700] dark:text-[#122540] disabled:bg-muted disabled:text-foreground disabled:opacity-100"
               disabled={busy}
-              onClick={() => void setStatus("ARCHIVED")}
+              onClick={() => void setStatus()}
             >
-              {busy ? "Archiving…" : "Archive tournament"}
+              {busy ? "Saving…" : transition?.label}
             </Button>
           </DialogFooter>
         </DialogContent>

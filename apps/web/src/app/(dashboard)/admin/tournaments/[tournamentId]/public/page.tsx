@@ -76,6 +76,13 @@ export default function PublicTournamentPage({
   };
 
   useEffect(() => {
+    const reload = () => void load();
+    window.addEventListener("bsc:tournament-status", reload);
+    return () => window.removeEventListener("bsc:tournament-status", reload);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, tournamentId]);
+
+  useEffect(() => {
     if (user) void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tournamentId]);
@@ -109,7 +116,7 @@ export default function PublicTournamentPage({
         method: "PATCH",
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({
-          publicLiveEnabled,
+          ...(tournamentStatus === "ACTIVE" ? { publicLiveEnabled } : {}),
           publicIframeEmbedHtml: iframeHtml || null,
           publicTabs: tabs,
           publicDefaultTab: defaultTab,
@@ -147,13 +154,13 @@ export default function PublicTournamentPage({
               <label
                 htmlFor="public-live-enabled"
                 className={`flex items-start gap-3 rounded-md border px-3 py-3 ${
-                  tournamentStatus === "ARCHIVED" ? "opacity-60" : ""
+                  tournamentStatus !== "ACTIVE" ? "opacity-60" : ""
                 }`}
               >
                 <Checkbox
                   id="public-live-enabled"
                   checked={publicLiveEnabled}
-                  disabled={tournamentStatus === "ARCHIVED"}
+                  disabled={tournamentStatus !== "ACTIVE"}
                   onCheckedChange={(checked) => setPublicLiveEnabled(checked === true)}
                   className="mt-0.5"
                 />
@@ -162,6 +169,10 @@ export default function PublicTournamentPage({
                   <p className="text-xs text-muted-foreground">
                     {tournamentStatus === "ARCHIVED"
                       ? "Archived tournaments stay hidden and are read-only."
+                      : tournamentStatus === "DRAFT"
+                      ? "The public live page turns on when you activate this tournament."
+                      : tournamentStatus === "COMPLETED"
+                      ? "Completed tournaments are hidden. Reopen to show the live page again."
                       : "When on, this tournament appears on the public live page and in the site nav."}
                   </p>
                 </div>

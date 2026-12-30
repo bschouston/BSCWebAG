@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 type ConvertBody = {
   eventId?: string;
   statTrackerId?: string;
-  status?: "DRAFT" | "ACTIVE" | "ARCHIVED";
+  status?: "DRAFT" | "ACTIVE";
   playerProfile?: unknown;
 };
 
@@ -46,13 +46,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Converting is an explicit admin action — default to ACTIVE so it shows up under "Active"
-  // tournaments immediately.
-  const tournamentStatus: "DRAFT" | "ACTIVE" | "ARCHIVED" =
-    body.status ?? "ACTIVE";
-  if (!["DRAFT", "ACTIVE", "ARCHIVED"].includes(tournamentStatus)) {
+  // Start hidden so admins can set up teams before activating.
+  const tournamentStatus: "DRAFT" | "ACTIVE" = body.status ?? "DRAFT";
+  if (!["DRAFT", "ACTIVE"].includes(tournamentStatus)) {
     return NextResponse.json(
-      { error: "status must be DRAFT, ACTIVE, or ARCHIVED" },
+      { error: "status must be DRAFT or ACTIVE" },
       { status: 400 }
     );
   }

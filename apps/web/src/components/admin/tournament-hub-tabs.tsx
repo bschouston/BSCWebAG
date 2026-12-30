@@ -19,7 +19,7 @@ export function TournamentHubTabs({ tournamentId }: { tournamentId: string }) {
   const pathname = usePathname();
   const active =
     tabs.find((t) => pathname.includes(`/admin/tournaments/${tournamentId}/${t.key}`))?.key ??
-    "players";
+    (pathname.endsWith("/seal") ? "seal" : "players");
 
   return (
     <Tabs value={active}>

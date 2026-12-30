@@ -39,7 +39,7 @@ const pay = (eventId: string, registrationId: string) => {
   return call("web", "POST", "webhooks/stripe", { body, headers: { "stripe-signature": Stripe.webhooks.generateTestHeaderString({ payload: body, secret }) } });
 };
 
-describe.each(["NONE", "ACTIVE", "ARCHIVED"])("registrations, tournament: %s", (kind) => {
+describe.each(["NONE", "ACTIVE", "ARCHIVED", ...(process.env.BSC_SOURCE_ROOT ? [] : ["COMPLETED"])])("registrations, tournament: %s", (kind) => {
   it("signs up, pays, emails, and accepts admin edits", async () => {
     sent.length = 0;
     const id = kind.toLowerCase();
@@ -80,7 +80,7 @@ describe.each(["NONE", "ACTIVE", "ARCHIVED"])("registrations, tournament: %s", (
 
     const player = (await db.doc(`tournaments/${id}/players/${paid.body.id}`).get()).data();
     if (kind === "ACTIVE") expect(player?.displayName).toBe("Paid Edited");
-    if (kind === "ARCHIVED" && !process.env.BSC_SOURCE_ROOT) expect(await dump(`tournaments/${id}`, true)).toEqual(before);
+    if ((kind === "ARCHIVED" || kind === "COMPLETED") && !process.env.BSC_SOURCE_ROOT) expect(await dump(`tournaments/${id}`, true)).toEqual(before);
 
     recorded[kind] = {
       out, emails: [...sent].sort((a, b) => (a.to + a.subject < b.to + b.subject ? -1 : 1)),

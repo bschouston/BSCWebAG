@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { FieldValue } from "firebase-admin/firestore";
 import { beforeAll, describe, expect, it } from "vitest";
 import { writeHandlers } from "../route-inventory";
 import { call, db, dump, load, resetData, seedTournament, settle, signInAll } from "./harness";
@@ -73,6 +74,7 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("archived tournaments", () => {
     [/status/, { action: "end_set" }],
     [/\[playId\]/, { action: "delete" }],
     [/\[tournamentId\]\/route/, { status: "ACTIVE" }],
+    [/lifecycle/, { action: "reopen" }],
   ];
 
   it.each(writeHandlers().map((h) => [`${h.method} ${h.file}`, h] as const))("%s does not write", async (_, h) => {
@@ -112,6 +114,23 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("archived tournaments", () => {
     expect((await roster.buildPublicRosterPlayers({ adminDb: db, tournamentRef: ref, tournament: (await ref.get()).data() })).length).toBe(8);
     expect((await call("fantasy", "GET", "tournaments/[tournamentId]/fantasy/players/[playerId]", { token: tokens.fantasy, params })).status).toBe(200);
     expect((await call("tracker", "POST", "tracker-config/[sport]/stats/[statKey]/purge", { token: tokens.tracker, params: { sport: "volleyball", statKey: "serve_ace" } })).status).toBe(409);
+  });
+
+  it("blocks every write while frozen for archiving", async () => {
+    const ref = db.doc("tournaments/old");
+    await ref.update({ status: "COMPLETED", archiveFreeze: { attemptId: "x" } });
+    const frozen = await state();
+    for (const h of writeHandlers()) {
+      const route = h.file.replace(/^apps\/\w+\/src\/app\/api\//, "").replace(/\/route\.ts$/, "");
+      const found = bodies.find(([re]) => re.test(h.file))?.[1];
+      const body = typeof found === "function" ? found() : found;
+      const res = await call(h.app, h.method, route, { token: tokens[h.app as "web"], params, body });
+      if (route === "locks/release" || route.endsWith("enrich-players")) continue;
+      expect(res, route).toEqual({ status: 409, body: { error: "This tournament is frozen for archiving. Finish or cancel sealing first." } });
+    }
+    expect(await state()).toEqual(frozen);
+    await ref.update({ status: "ARCHIVED", archiveFreeze: FieldValue.delete() });
+    before = await state();
   });
 
   it("leaves all stored data untouched", async () => {

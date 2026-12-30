@@ -158,7 +158,7 @@ export function ConvertTournamentDialog({
         <DialogHeader>
           <DialogTitle>Convert to tournament</DialogTitle>
           <DialogDescription className="text-muted-foreground">
-            {event?.title ?? "Featured event"}
+            {event?.title ?? "Featured event"}. The tournament starts as a hidden draft until you activate it.
           </DialogDescription>
         </DialogHeader>
 

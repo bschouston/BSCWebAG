@@ -190,7 +190,7 @@ export async function PATCH(
         : "Aggregates updated. Set scores were not changed because the play is not in the live set.",
     });
   } catch (err) {
-    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse(err);
     console.error("Play correction failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Card, CardContent } from "@bsc/ui";
 import { FantasyShell } from "@/components/fantasy-shell";
+import { FantasyHistory } from "@/components/fantasy-history";
 import { isFantasyAdminProfile, useAuth } from "@/lib/auth-context";
 
 type TournamentRow = { id: string; name: string; status: string; statTrackerId?: string };
@@ -93,6 +94,7 @@ export default function HomePage() {
             ))}
           </div>
         )}
+        {busy ? null : <FantasyHistory embedded />}
       </main>
     </FantasyShell>
   );

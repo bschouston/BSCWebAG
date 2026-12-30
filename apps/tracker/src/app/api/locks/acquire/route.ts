@@ -148,7 +148,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (err: any) {
-    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse(err);
     console.error("Lock acquire failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

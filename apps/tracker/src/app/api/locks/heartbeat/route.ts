@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json(result);
   } catch (err) {
-    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse(err);
     console.error("Lock heartbeat failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

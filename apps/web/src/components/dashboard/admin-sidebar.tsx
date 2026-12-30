@@ -118,7 +118,7 @@ export function AdminSidebar() {
   const [sectionPrefReady, setSectionPrefReady] = useState(false);
 
   const activeTournaments = useMemo(
-    () => tournaments.filter((t) => t.status === "ACTIVE"),
+    () => tournaments.filter((t) => ["ACTIVE", "DRAFT", "COMPLETED"].includes(t.status)),
     [tournaments]
   );
   const archivedTournaments = useMemo(
@@ -201,7 +201,7 @@ export function AdminSidebar() {
       <NavButton
         key={t.id}
         href={`${base}/players`}
-        label={t.name}
+        label={t.status === "DRAFT" ? `${t.name} (Draft)` : t.status === "COMPLETED" ? `${t.name} (Completed)` : t.name}
         icon={Trophy}
         active={isActive(pathname, base)}
         size="sm"

@@ -34,8 +34,9 @@ export function FantasyShell({
         { href: `/t/${tournamentId}/teams`, label: "All teams" },
         { href: `/t/${tournamentId}`, label: "My team" },
         { href: `/t/${tournamentId}/players`, label: "Players" },
+        { href: "/history", label: "History" },
       ]
-    : [];
+    : [{ href: "/history", label: "History" }];
 
   return (
     <div className="min-h-screen flex flex-col w-full">

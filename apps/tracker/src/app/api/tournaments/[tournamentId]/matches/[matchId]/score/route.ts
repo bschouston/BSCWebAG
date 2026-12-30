@@ -185,7 +185,7 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err) {
-    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse(err);
     console.error("Score adjust failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
