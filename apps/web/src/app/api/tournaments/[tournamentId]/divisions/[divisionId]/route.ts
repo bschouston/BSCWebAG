@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
@@ -19,6 +20,10 @@ export async function PATCH(
   if (error) return error;
 
   const { tournamentId, divisionId } = await params;
+
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+
+  if (readOnly) return readOnly;
   const body = (await req.json().catch(() => ({}))) as {
     name?: unknown;
     color?: unknown;
@@ -65,6 +70,10 @@ export async function DELETE(
   if (error) return error;
 
   const { tournamentId, divisionId } = await params;
+
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+
+  if (readOnly) return readOnly;
   const adminDb = getAdminDb();
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const ref = tournamentRef.collection("divisions").doc(divisionId);

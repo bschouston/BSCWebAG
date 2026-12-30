@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { MISSING_STAT_TRACKER_MESSAGE, readStatTrackerId } from "@bsc/shared";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
@@ -35,6 +36,10 @@ export async function POST(
   if (error) return error;
 
   const { tournamentId, matchId } = await params;
+
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "capture");
+
+  if (readOnly) return readOnly;
   const adminDb = getAdminDb();
   const body = (await req.json().catch(() => ({}))) as any;
 

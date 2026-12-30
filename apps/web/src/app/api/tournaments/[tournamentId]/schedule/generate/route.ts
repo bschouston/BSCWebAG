@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { randomUUID } from "crypto";
@@ -234,6 +235,10 @@ export async function POST(
   if (error) return error;
 
   const { tournamentId } = await params;
+
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+
+  if (readOnly) return readOnly;
   const body = (await req.json().catch(() => ({}))) as Body;
   const action = body.action === "apply" ? "apply" : "preview";
   const configParsed = parseConfig(body.config);

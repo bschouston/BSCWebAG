@@ -1,3 +1,4 @@
+import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { TeamKeySchema } from "@bsc/shared";
@@ -34,7 +35,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await adminDb.runTransaction(async (t) => {
-      const snap = await t.get(lockRef);
+      const [snap] = await Promise.all([
+        t.get(lockRef),
+        assertTournamentWritable(adminDb, tournamentId, "capture", t),
+      ]);
       if (!snap.exists) return { ok: false as const, reason: "Lock not found" };
       const lock = snap.data() as any;
       if (lock?.ownerUid !== user.uid) return { ok: false as const, reason: "Not lock owner" };
@@ -48,6 +52,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json(result);
   } catch (err) {
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
     console.error("Lock heartbeat failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

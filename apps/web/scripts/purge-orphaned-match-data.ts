@@ -8,6 +8,7 @@
  *   npx tsx --env-file=.env.local scripts/purge-orphaned-match-data.ts --apply
  */
 import { readFileSync } from "node:fs";
+import { snapshotAllowsWrite } from "@bsc/shared/tournament-guard";
 import { initializeApp, getApps, cert, type ServiceAccount } from "firebase-admin/app";
 import {
   getFirestore,
@@ -60,7 +61,12 @@ async function main() {
   console.log(apply ? "Mode: APPLY (writes enabled)\n" : "Mode: DRY RUN (no writes)\n");
 
   const tournamentsSnap = await db.collection("tournaments").get();
-  const tournamentIds = tournamentsSnap.docs.map((d) => d.id);
+  const allTournamentIds = tournamentsSnap.docs.map((d) => d.id);
+  const tournamentIds = tournamentsSnap.docs
+    .filter((d) => snapshotAllowsWrite(d, "maintenance"))
+    .map((d) => d.id);
+  const readOnlyIds = new Set(allTournamentIds.filter((id) => !tournamentIds.includes(id)));
+  if (readOnlyIds.size) console.log(`Skipping archived: ${[...readOnlyIds].join(", ")}`);
   console.log(`Tournaments: ${tournamentIds.length}`);
 
   /** tournamentId -> set of match ids */
@@ -68,7 +74,7 @@ async function main() {
   /** All existing match ids across tournaments (for audits missing tournamentId) */
   const allMatchIds = new Set<string>();
 
-  for (const tid of tournamentIds) {
+  for (const tid of allTournamentIds) {
     const matchesSnap = await db.collection("tournaments").doc(tid).collection("matches").get();
     const ids = new Set(matchesSnap.docs.map((d) => d.id));
     matchesByTournament.set(tid, ids);
@@ -99,6 +105,8 @@ async function main() {
 
       const tournamentId =
         data.tournamentId != null ? String(data.tournamentId).trim() : "";
+
+      if (readOnlyIds.has(tournamentId)) continue;
 
       let orphan = false;
       if (tournamentId && matchesByTournament.has(tournamentId)) {

@@ -3,6 +3,11 @@ import type { DocumentReference, Firestore } from "firebase-admin/firestore";
 import { getStatTracker, readStatTrackerId } from "@bsc/shared";
 import { rebuildTournamentAggregates } from "./tournament-stats-rebuild";
 
+/** Purging rewrites every tournament of a sport, including archived ones. */
+export const STAT_PURGE_DISABLED: boolean = true;
+export const STAT_PURGE_DISABLED_MESSAGE =
+  "Deleting a stat that has recorded plays is turned off to protect past results.";
+
 export type StatImpact = {
   statKey: string;
   playCount: number;
@@ -108,6 +113,7 @@ export async function purgeStatFromSport(
   statKey: string,
   deletedBy: string
 ): Promise<{ playsPurged: number; tournamentsRebuilt: number }> {
+  if (STAT_PURGE_DISABLED) throw new Error(STAT_PURGE_DISABLED_MESSAGE);
   const now = Timestamp.now();
   const affectedTournaments = new Set<string>();
   const playRefs: DocumentReference[] = [];

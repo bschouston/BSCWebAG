@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { getMatchEditBlockers } from "@bsc/shared";
@@ -41,6 +42,8 @@ export async function PATCH(
 
   const adminDb = getAdminDb();
   const { tournamentId, matchId } = await params;
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+  if (readOnly) return readOnly;
   const body = (await req.json().catch(() => ({}))) as any;
 
   const updates: Record<string, unknown> = {};
@@ -149,6 +152,8 @@ export async function DELETE(
   try {
     const adminDb = getAdminDb();
     const { tournamentId, matchId } = await params;
+    const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+    if (readOnly) return readOnly;
     const matchRef = adminDb
       .collection("tournaments")
       .doc(tournamentId)

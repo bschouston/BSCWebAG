@@ -1,3 +1,4 @@
+import { canWriteTournament } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyUser } from "@/lib/server-auth";
@@ -71,7 +72,7 @@ export async function GET(
       if (!skills.length) skills = profile.skills;
 
       // Best-effort single-doc cache warm (does not block response correctness).
-      void playerRef
+      if (canWriteTournament(tournament.status, "fantasy")) void playerRef
         .set(
           {
             ...(photoUrl ? { photoUrl } : {}),

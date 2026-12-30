@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { defaultFantasyConfig } from "@bsc/shared";
@@ -51,6 +52,8 @@ export async function PUT(
   const auth = await requireFantasyAdmin(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
+  if (readOnly) return readOnly;
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
   const teamSize = Math.min(50, Math.max(1, Number(body.teamSize ?? 7) || 7));

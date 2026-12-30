@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
@@ -16,6 +17,8 @@ export async function POST(
   try {
     const adminDb = getAdminDb();
     const { tournamentId } = await params;
+    const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+    if (readOnly) return readOnly;
     const result = await rebuildTournamentAggregates(adminDb, tournamentId);
     return NextResponse.json({ ok: true, ...result });
   } catch (err: unknown) {

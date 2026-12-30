@@ -1,3 +1,4 @@
+import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import {
@@ -108,7 +109,10 @@ export async function PATCH(
 
   try {
     const result = await adminDb.runTransaction(async (t) => {
-      const [playSnap, matchSnap] = await Promise.all([t.get(playRef), t.get(matchRef)]);
+      const [playSnap, matchSnap] = await Promise.all([
+        t.get(playRef), t.get(matchRef),
+        assertTournamentWritable(adminDb, tournamentId, "admin", t),
+      ]);
       if (!playSnap.exists) return { status: 404 as const, error: "Play not found" };
       if (!matchSnap.exists) return { status: 404 as const, error: "Match not found" };
 
@@ -186,6 +190,7 @@ export async function PATCH(
         : "Aggregates updated. Set scores were not changed because the play is not in the live set.",
     });
   } catch (err) {
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
     console.error("Play correction failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

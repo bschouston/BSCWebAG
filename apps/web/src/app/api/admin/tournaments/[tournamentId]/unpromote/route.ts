@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import {
   FieldValue,
@@ -53,6 +54,8 @@ export async function POST(
 
   try {
     const { tournamentId } = await params;
+    const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+    if (readOnly) return readOnly;
     const body = (await req.json().catch(() => ({}))) as { confirmEventId?: string };
     const confirmEventId = String(body.confirmEventId ?? "").trim();
     if (!confirmEventId) {

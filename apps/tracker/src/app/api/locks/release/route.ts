@@ -1,3 +1,4 @@
+import { isTournamentWritable } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "../../../../lib/firebase/admin";
@@ -47,8 +48,12 @@ export async function POST(req: NextRequest) {
   const lockRef = adminDb.collection("tournaments").doc(tournamentId).collection("locks").doc(lockId);
 
   try {
-    await adminDb.runTransaction(async (t) => {
-      const snap = await t.get(lockRef);
+    const readOnly = await adminDb.runTransaction(async (t) => {
+      const [snap, writable] = await Promise.all([
+        t.get(lockRef),
+        isTournamentWritable(adminDb, tournamentId, "capture", t),
+      ]);
+      if (!writable) return true;
       if (!snap.exists) return;
       const data = snap.data() as any;
       if (data.ownerUid && data.ownerUid !== uid) {
@@ -56,6 +61,7 @@ export async function POST(req: NextRequest) {
       }
       t.update(lockRef, { releasedAt: Timestamp.now() });
     });
+    if (readOnly) return NextResponse.json({ ok: true });
 
     const userDoc = await adminDb.collection("users").doc(uid).get();
     const userData = userDoc.data() as { email?: string; firstName?: string; lastName?: string } | undefined;

@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
 import { requireTrackerAdmin } from "../../../../../../../lib/server-auth";
 import { getOrSeedTrackerConfig, isKnownSport } from "../../../../../../../lib/tracker-config-server";
-import { purgeStatFromSport } from "../../../../../../../lib/stat-purge";
+import {
+  purgeStatFromSport,
+  STAT_PURGE_DISABLED,
+  STAT_PURGE_DISABLED_MESSAGE,
+} from "../../../../../../../lib/stat-purge";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +20,10 @@ export async function POST(
 ) {
   const { user, error } = await requireTrackerAdmin(req);
   if (error) return error;
+
+  if (STAT_PURGE_DISABLED) {
+    return NextResponse.json({ error: STAT_PURGE_DISABLED_MESSAGE }, { status: 409 });
+  }
 
   const { sport, statKey } = await params;
   if (!(await isKnownSport(sport))) {

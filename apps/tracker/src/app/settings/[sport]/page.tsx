@@ -100,7 +100,6 @@ export default function SportSettingsPage({
   const [deleteTargetIndex, setDeleteTargetIndex] = useState<number | null>(null);
   const [deleteImpact, setDeleteImpact] = useState<StatImpact | null>(null);
   const [deleteImpactLoading, setDeleteImpactLoading] = useState(false);
-  const [purging, setPurging] = useState(false);
 
   const api = useCallback(
     async (path: string, init?: { method?: string; body?: unknown }) => {
@@ -266,36 +265,6 @@ export default function SportSettingsPage({
     }
   };
 
-  const confirmPurgeStat = async () => {
-    const index = deleteTargetIndex;
-    const stat = index != null ? stats[index] : null;
-    if (!stat?.key) return;
-
-    setPurging(true);
-    setError(null);
-    try {
-      const data = await api(
-        `/api/tracker-config/${sport}/stats/${encodeURIComponent(stat.key)}/purge`,
-        { method: "POST" }
-      );
-      applyConfig(data.config as TrackerConfig);
-      setDeleteDialogOpen(false);
-      setDeleteTargetIndex(null);
-      setDeleteImpact(null);
-      setNotice(
-        `Deleted "${stat.label}" and removed ${data.playsPurged ?? 0} recorded ${
-          data.playsPurged === 1 ? "play" : "plays"
-        } from ${data.tournamentsRebuilt ?? 0} ${
-          data.tournamentsRebuilt === 1 ? "tournament" : "tournaments"
-        }.`
-      );
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to delete stat data");
-    } finally {
-      setPurging(false);
-    }
-  };
-
   const validationError = useMemo(() => {
     for (const s of stats) {
       if (!s.label.trim()) return "Every stat needs a label";
@@ -458,8 +427,8 @@ export default function SportSettingsPage({
                   attached to every recorded play. Category controls button color. Fantasy Pts
                   weights only count toward the leaderboard total when &ldquo;Show in tracker
                   &amp; leaderboard&rdquo; is on — that toggle also controls which columns
-                  appear, in this list&apos;s order. Deleting a tracked stat removes it from
-                  capture, leaderboards, and all recorded history.
+                  appear, in this list&apos;s order. A stat that has recorded plays can&apos;t be
+                  deleted. Turn off &ldquo;Show in tracker &amp; leaderboard&rdquo; to hide it.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -714,7 +683,7 @@ export default function SportSettingsPage({
         <Dialog
           open={deleteDialogOpen}
           onOpenChange={(open) => {
-            if (!open && !purging) {
+            if (!open) {
               setDeleteDialogOpen(false);
               setDeleteTargetIndex(null);
               setDeleteImpact(null);
@@ -724,7 +693,9 @@ export default function SportSettingsPage({
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>
-                Delete &ldquo;{deleteImpact?.label ?? stats[deleteTargetIndex ?? 0]?.label}&rdquo;?
+                {deleteImpact
+                  ? `Can't delete “${deleteImpact.label ?? stats[deleteTargetIndex ?? 0]?.label}”`
+                  : `Delete “${stats[deleteTargetIndex ?? 0]?.label}”?`}
               </DialogTitle>
               <DialogDescription asChild>
                 <div className="space-y-3 text-sm text-muted-foreground">
@@ -744,8 +715,8 @@ export default function SportSettingsPage({
                         {deleteImpact.playerCount === 1 ? "player" : "players"}).
                       </p>
                       <p>
-                        Deleting will remove all of those entries from match history, player stats,
-                        and leaderboards. This cannot be undone.
+                        Deleting a stat that has recorded plays is turned off to protect past
+                        results.
                       </p>
                     </>
                   ) : null}
@@ -753,19 +724,8 @@ export default function SportSettingsPage({
               </DialogDescription>
             </DialogHeader>
             <DialogFooter className="gap-2 sm:gap-0">
-              <Button
-                variant="outline"
-                onClick={() => setDeleteDialogOpen(false)}
-                disabled={purging}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={() => void confirmPurgeStat()}
-                disabled={deleteImpactLoading || purging || !deleteImpact}
-              >
-                {purging ? "Deleting…" : "Delete stat and all tracked data"}
+              <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>
+                Close
               </Button>
             </DialogFooter>
           </DialogContent>

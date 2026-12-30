@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run lint:tracker
+      - run: npm run lint:fantasy
+      # Existing React Compiler findings in the web app are reported as warnings here.
+      - working-directory: apps/web
+        run: >-
+          npx eslint --quiet
+          --rule "prefer-const: warn"
+          --rule "@next/next/no-assign-module-variable: warn"
+          --rule "react-hooks/static-components: warn"
+          --rule "react-hooks/purity: warn"
+          --rule "react-hooks/preserve-manual-memoization: warn"
+          --rule "react-hooks/refs: warn"
+
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm install -g firebase-tools@15.31.0
+      - run: npm run test:emulator

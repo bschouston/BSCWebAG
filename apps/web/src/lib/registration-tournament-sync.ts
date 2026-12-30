@@ -1,3 +1,4 @@
+import { assertSnapshotWritable, snapshotAllowsWrite } from "@bsc/shared/tournament-guard";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import {
   registrationBelongsInTournament,
@@ -221,6 +222,7 @@ export async function syncAllRegistrationsToTournament(
 
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const tournamentSnap = await tournamentRef.get();
+  assertSnapshotWritable(tournamentSnap, "sync");
   const playerProfile = readTournamentPlayerProfile(tournamentSnap.data()?.playerProfile);
   const [regsSnap, cache] = await Promise.all([
     adminDb.collection("events").doc(eventId).collection("event_registrations").get(),
@@ -331,6 +333,8 @@ export async function syncRegistrationToTournament(
 
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const tournamentSnap = await tournamentRef.get();
+  // Runs during registration and payment, so a locked tournament is skipped quietly.
+  if (!snapshotAllowsWrite(tournamentSnap, "sync")) return { action: "skipped" };
   const playerProfile = readTournamentPlayerProfile(tournamentSnap.data()?.playerProfile);
   const mapped = playerFieldsForRegistration(registration, playerProfile);
 

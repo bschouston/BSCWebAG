@@ -1,3 +1,4 @@
+import { assertSnapshotWritable, assertTournamentWritable } from "@bsc/shared/tournament-guard";
 import {
   aggregatePlayerStatsFromPlays,
   getStatTracker,
@@ -120,6 +121,7 @@ export async function rebuildTournamentAggregates(
   if (!tournamentSnap.exists) {
     throw new Error("Tournament not found");
   }
+  assertSnapshotWritable(tournamentSnap, "rebuild");
 
   const statTrackerId = readStatTrackerId(
     (tournamentSnap.data() as { statTrackerId?: string })?.statTrackerId
@@ -320,6 +322,7 @@ export async function deleteTournamentMatch(
 ): Promise<{ playsDeleted: number }> {
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const matchRef = tournamentRef.collection("matches").doc(matchId);
+  await assertTournamentWritable(adminDb, tournamentId, "rebuild");
   const matchSnap = await matchRef.get();
   if (!matchSnap.exists) {
     throw new Error("Match not found");
@@ -360,6 +363,7 @@ export async function resetTournamentMatch(
 ): Promise<{ playsDeleted: number }> {
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const matchRef = tournamentRef.collection("matches").doc(matchId);
+  await assertTournamentWritable(adminDb, tournamentId, "rebuild");
   const matchSnap = await matchRef.get();
   if (!matchSnap.exists) {
     throw new Error("Match not found");
@@ -435,6 +439,7 @@ export async function deleteUpcomingMatchesBulk(
   options?: { rebuild?: boolean }
 ): Promise<{ matchesDeleted: number }> {
   if (!matchIds.length) return { matchesDeleted: 0 };
+  await assertTournamentWritable(adminDb, tournamentId, "rebuild");
 
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const refs: DocumentReference[] = [];

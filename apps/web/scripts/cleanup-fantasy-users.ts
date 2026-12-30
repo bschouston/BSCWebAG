@@ -8,6 +8,7 @@
  *   npx tsx --env-file=.env.local scripts/cleanup-fantasy-users.ts --apply
  */
 import { readFileSync } from "node:fs";
+import { snapshotAllowsWrite } from "@bsc/shared/tournament-guard";
 import { initializeApp, getApps, cert, type ServiceAccount } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
@@ -179,6 +180,10 @@ async function main() {
   let teamsDeleted = 0;
   let fantasyDocsDeleted = 0;
   for (const t of tournamentsSnap.docs) {
+    if (!snapshotAllowsWrite(t, "maintenance")) {
+      console.log(`Skipped archived tournament ${t.id}`);
+      continue;
+    }
     teamsDeleted += await deleteCollectionDocs(db, `tournaments/${t.id}/fantasyTeams`);
     fantasyDocsDeleted += await deleteCollectionDocs(db, `tournaments/${t.id}/fantasy`);
     try {

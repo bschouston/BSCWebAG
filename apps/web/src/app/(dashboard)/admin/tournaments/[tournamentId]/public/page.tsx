@@ -161,7 +161,7 @@ export default function PublicTournamentPage({
                   <span className="text-sm font-medium">Show on public live page</span>
                   <p className="text-xs text-muted-foreground">
                     {tournamentStatus === "ARCHIVED"
-                      ? "Archived tournaments stay hidden. Unarchive first, then turn this on to publish."
+                      ? "Archived tournaments stay hidden and are read-only."
                       : "When on, this tournament appears on the public live page and in the site nav."}
                   </p>
                 </div>

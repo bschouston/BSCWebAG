@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import {
@@ -18,6 +19,8 @@ export async function PATCH(
   const auth = await requireFantasyAdmin(req);
   if (auth.error) return auth.error;
   const { tournamentId, ownerUid } = await params;
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
+  if (readOnly) return readOnly;
   const adminDb = getAdminDb();
   const body = (await req.json().catch(() => ({}))) as {
     teamName?: string;
@@ -96,6 +99,8 @@ export async function DELETE(
   const auth = await requireFantasyAdmin(req);
   if (auth.error) return auth.error;
   const { tournamentId, ownerUid } = await params;
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
+  if (readOnly) return readOnly;
   const teamRef = getAdminDb()
     .collection("tournaments")
     .doc(tournamentId)

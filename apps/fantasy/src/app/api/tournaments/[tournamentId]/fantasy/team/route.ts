@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import {
@@ -74,6 +75,8 @@ export async function PUT(
   const auth = await requireFantasyUser(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
+  if (readOnly) return readOnly;
   const adminDb = getAdminDb();
   const body = (await req.json().catch(() => ({}))) as {
     teamName?: string;

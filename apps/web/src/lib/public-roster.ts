@@ -1,3 +1,4 @@
+import { canWriteTournament } from "@bsc/shared/tournament-guard";
 import { getAdminDb } from "@/lib/firebase/admin";
 import {
   readTournamentPlayerProfile,
@@ -229,7 +230,7 @@ export async function buildPublicRosterPlayers(options: {
   players.sort(sortRosterPlayers);
 
   // Cache in the background — don't block the HTTP response on writes.
-  if (cacheWrites.length) {
+  if (cacheWrites.length && canWriteTournament(tournament.status, "sync")) {
     void (async () => {
       let batch = adminDb.batch();
       let ops = 0;

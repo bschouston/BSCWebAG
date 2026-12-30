@@ -1,3 +1,4 @@
+import { assertSnapshotWritable, guardTournamentWrite, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import {
@@ -82,6 +83,10 @@ export async function PATCH(
   if (error) return error;
 
   const { tournamentId } = await params;
+
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+
+  if (readOnly) return readOnly;
   const body = (await req.json().catch(() => ({}))) as any;
 
   const updates: Record<string, unknown> = {};
@@ -247,7 +252,15 @@ export async function PATCH(
 
   updates.updatedAt = Timestamp.now();
 
-  await tournamentRef.update(updates);
+  try {
+    await adminDb.runTransaction(async (t) => {
+      assertSnapshotWritable(await t.get(tournamentRef), "admin");
+      t.update(tournamentRef, updates);
+    });
+  } catch (err) {
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
+    throw err;
+  }
   return NextResponse.json({ ok: true });
 }
 

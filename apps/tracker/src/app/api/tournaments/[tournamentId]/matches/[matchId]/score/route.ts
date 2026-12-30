@@ -1,3 +1,4 @@
+import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
@@ -48,7 +49,10 @@ export async function POST(
 
   try {
     const result = await adminDb.runTransaction(async (t) => {
-      const [lockSnap, matchSnap] = await Promise.all([t.get(lockRef), t.get(matchRef)]);
+      const [lockSnap, matchSnap] = await Promise.all([
+        t.get(lockRef), t.get(matchRef),
+        assertTournamentWritable(adminDb, tournamentId, "capture", t),
+      ]);
 
       if (!matchSnap.exists) return { status: 404 as const, error: "Match not found" };
       const match = matchSnap.data() as any;
@@ -181,6 +185,7 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err) {
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
     console.error("Score adjust failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

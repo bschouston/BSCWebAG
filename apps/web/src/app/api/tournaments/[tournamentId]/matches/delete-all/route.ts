@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { getMatchDeleteBlockers } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -24,6 +25,8 @@ export async function POST(
 
   try {
     const { tournamentId } = await params;
+    const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "admin");
+    if (readOnly) return readOnly;
     const adminDb = getAdminDb();
     const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
     const tournamentSnap = await tournamentRef.get();

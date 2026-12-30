@@ -1,3 +1,4 @@
+import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "../../../../lib/firebase/admin";
@@ -67,7 +68,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await adminDb.runTransaction(async (t) => {
-      const snap = await t.get(lockRef);
+      const [snap] = await Promise.all([
+        t.get(lockRef),
+        assertTournamentWritable(adminDb, tournamentId, "capture", t),
+      ]);
       if (snap.exists) {
         const data = snap.data() as any;
         const releasedAt = data.releasedAt as Timestamp | undefined;
@@ -144,6 +148,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (err: any) {
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
     console.error("Lock acquire failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

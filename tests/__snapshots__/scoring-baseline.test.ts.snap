@@ -1,0 +1,329 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`brackets > plays out a 4-team bracket 1`] = `
+{
+  "champion": {
+    "bracketMatchId": "F1M1",
+    "teamId": "t1",
+  },
+  "final": [
+    "R1M1 #1 T1 v #4 T4",
+    "R1M2 #2 T2 v #3 T3",
+    "R2M1 #1 T1 v #2 T2",
+    "L0M1 #4 T4 v #3 T3",
+    "L1M1 #2 T2 v #4 T4",
+    "F1M1 #1 T1 v #2 T2",
+  ],
+  "template": [
+    "R1M1 #1 T1 v #4 T4",
+    "R1M2 #2 T2 v #3 T3",
+    "R2M1 Winner R1M1 v Winner R1M2",
+    "L0M1 Loser R1M1 v Loser R1M2",
+    "L1M1 Loser R2M1 v Winner L0M1",
+    "F1M1 Winner R2M1 v Winner L1M1",
+  ],
+}
+`;
+
+exports[`brackets > plays out a 6-team bracket 1`] = `
+{
+  "champion": {
+    "bracketMatchId": "F1M1",
+    "teamId": "t1",
+  },
+  "final": [
+    "P1 #3 T3 v #6 T6",
+    "P2 #4 T4 v #5 T5",
+    "R1M1 #1 T1 v #4 T4",
+    "R1M2 #2 T2 v #3 T3",
+    "R2M1 #1 T1 v #3 T3",
+    "L0M1 #6 T6 v #2 T2",
+    "L0M2 #5 T5 v #4 T4",
+    "L1M1 #2 T2 v #4 T4",
+    "L2M1 #3 T3 v #4 T4",
+    "F1M1 #1 T1 v #3 T3",
+  ],
+  "template": [
+    "P1 #3 T3 v #6 T6",
+    "P2 #4 T4 v #5 T5",
+    "R1M1 #1 T1 v Winner P2",
+    "R1M2 #2 T2 v Winner P1",
+    "R2M1 Winner R1M1 v Winner R1M2",
+    "L0M1 Loser P1 v Loser R1M2",
+    "L0M2 Loser P2 v Loser R1M1",
+    "L1M1 Winner L0M1 v Winner L0M2",
+    "L2M1 Loser R2M1 v Winner L1M1",
+    "F1M1 Winner R2M1 v Winner L2M1",
+  ],
+}
+`;
+
+exports[`brackets > plays out a 8-team bracket 1`] = `
+{
+  "champion": {
+    "bracketMatchId": "F1M1",
+    "teamId": "t1",
+  },
+  "final": [
+    "R1M1 #1 T1 v #8 T8",
+    "R1M2 #4 T4 v #5 T5",
+    "R1M3 #2 T2 v #7 T7",
+    "R1M4 #3 T3 v #6 T6",
+    "R2M1 #1 T1 v #4 T4",
+    "R2M2 #2 T2 v #6 T6",
+    "R3M1 #1 T1 v #2 T2",
+    "L0M1 #8 T8 v #5 T5",
+    "L0M2 #7 T7 v #3 T3",
+    "L1M1 #4 T4 v #5 T5",
+    "L1M2 #6 T6 v #7 T7",
+    "L2M1 #4 T4 v #6 T6",
+    "L3M1 #2 T2 v #6 T6",
+    "F1M1 #1 T1 v #2 T2",
+  ],
+  "template": [
+    "R1M1 #1 T1 v #8 T8",
+    "R1M2 #4 T4 v #5 T5",
+    "R1M3 #2 T2 v #7 T7",
+    "R1M4 #3 T3 v #6 T6",
+    "R2M1 Winner R1M1 v Winner R1M2",
+    "R2M2 Winner R1M3 v Winner R1M4",
+    "R3M1 Winner R2M1 v Winner R2M2",
+    "L0M1 Loser R1M1 v Loser R1M2",
+    "L0M2 Loser R1M3 v Loser R1M4",
+    "L1M1 Loser R2M1 v Winner L0M1",
+    "L1M2 Loser R2M2 v Winner L0M2",
+    "L2M1 Winner L1M1 v Winner L1M2",
+    "L3M1 Loser R3M1 v Winner L2M1",
+    "F1M1 Winner R3M1 v Winner L3M1",
+  ],
+}
+`;
+
+exports[`brackets > plays out a 12-team bracket 1`] = `
+{
+  "champion": {
+    "bracketMatchId": "F1M1",
+    "teamId": "t1",
+  },
+  "final": [
+    "P1 #5 T5 v #12 T12",
+    "P2 #6 T6 v #11 T11",
+    "P3 #7 T7 v #10 T10",
+    "P4 #8 T8 v #9 T9",
+    "R1M1 #1 T1 v #9 T9",
+    "R1M2 #4 T4 v #5 T5",
+    "R1M3 #2 T2 v #7 T7",
+    "R1M4 #3 T3 v #6 T6",
+    "R2M1 #1 T1 v #4 T4",
+    "R2M2 #2 T2 v #6 T6",
+    "R3M1 #1 T1 v #4 T4",
+    "R3M2 #2 T2 v #6 T6",
+    "L0M1 #12 T12 v #5 T5",
+    "L0M2 #11 T11 v #3 T3",
+    "L0M3 #10 T10 v #7 T7",
+    "L0M4 #8 T8 v #9 T9",
+    "L1M1 #5 T5 v #11 T11",
+    "L1M2 #7 T7 v #8 T8",
+    "L2M1 #4 T4 v #5 T5",
+    "L2M2 #6 T6 v #8 T8",
+    "F1M1 #1 T1 v #6 T6",
+  ],
+  "template": [
+    "P1 #5 T5 v #12 T12",
+    "P2 #6 T6 v #11 T11",
+    "P3 #7 T7 v #10 T10",
+    "P4 #8 T8 v #9 T9",
+    "R1M1 #1 T1 v Winner P4",
+    "R1M2 #4 T4 v Winner P1",
+    "R1M3 #2 T2 v Winner P3",
+    "R1M4 #3 T3 v Winner P2",
+    "R2M1 Winner R1M1 v Winner R1M2",
+    "R2M2 Winner R1M3 v Winner R1M4",
+    "R3M1 Winner R2M1 v Winner L2M1",
+    "R3M2 Winner R2M2 v Winner L2M2",
+    "L0M1 Loser P1 v Loser R1M2",
+    "L0M2 Loser P2 v Loser R1M4",
+    "L0M3 Loser P3 v Loser R1M3",
+    "L0M4 Loser P4 v Loser R1M1",
+    "L1M1 Winner L0M1 v Winner L0M2",
+    "L1M2 Winner L0M3 v Winner L0M4",
+    "L2M1 Loser R2M1 v Winner L1M1",
+    "L2M2 Loser R2M2 v Winner L1M2",
+    "F1M1 Winner R3M1 v Winner R3M2",
+  ],
+}
+`;
+
+exports[`points > keeps default volleyball scoring 1`] = `
+[
+  [
+    "serve_ace",
+    "positive_points",
+    3,
+    "aces",
+    null,
+  ],
+  [
+    "serve_error",
+    "negative",
+    -1,
+    "serveErrors",
+    null,
+  ],
+  [
+    "receive",
+    "positive",
+    1,
+    "receives",
+    null,
+  ],
+  [
+    "receive_error",
+    "negative",
+    -1,
+    "receiveErrors",
+    null,
+  ],
+  [
+    "set_assist",
+    "positive",
+    1,
+    "assists",
+    null,
+  ],
+  [
+    "attack_attempt",
+    "positive",
+    0,
+    "attempts",
+    null,
+  ],
+  [
+    "attack_kill",
+    "positive_points",
+    2,
+    "kills",
+    null,
+  ],
+  [
+    "attack_error",
+    "negative",
+    -1,
+    "attackErrors",
+    null,
+  ],
+  [
+    "block_point",
+    "positive_points",
+    2,
+    "blocks",
+    null,
+  ],
+  [
+    "dump",
+    "positive_points",
+    2,
+    "dumps",
+    null,
+  ],
+  [
+    "dig",
+    "positive",
+    1,
+    "digs",
+    null,
+  ],
+]
+`;
+
+exports[`standings > ranks with custom criteria and manual order 1`] = `
+[
+  "c:6",
+  "b:6",
+  "a:6",
+  "d:0",
+]
+`;
+
+exports[`standings > ranks with custom criteria and manual order 2`] = `
+[
+  "d:0",
+  "b:6",
+  "c:6",
+  "a:6",
+]
+`;
+
+exports[`standings > ranks with custom criteria and manual order 3`] = `
+[
+  "c:10",
+  "b:10",
+  "a:10",
+  "d:3",
+]
+`;
+
+exports[`standings > ranks with default criteria 1`] = `
+[
+  {
+    "losses": 1,
+    "name": "Team c",
+    "pointDifferential": 18,
+    "pointsAgainst": 146,
+    "pointsFor": 164,
+    "setDifferential": 2,
+    "setsLost": 3,
+    "setsWon": 5,
+    "teamId": "c",
+    "tournamentPoints": 6,
+    "wins": 2,
+    "winsIn2Sets": 1,
+    "winsIn3Sets": 1,
+  },
+  {
+    "losses": 1,
+    "name": "Team b",
+    "pointDifferential": 14,
+    "pointsAgainst": 143,
+    "pointsFor": 157,
+    "setDifferential": 2,
+    "setsLost": 3,
+    "setsWon": 5,
+    "teamId": "b",
+    "tournamentPoints": 6,
+    "wins": 2,
+    "winsIn2Sets": 1,
+    "winsIn3Sets": 1,
+  },
+  {
+    "losses": 1,
+    "name": "Team a",
+    "pointDifferential": 10,
+    "pointsAgainst": 140,
+    "pointsFor": 150,
+    "setDifferential": 2,
+    "setsLost": 3,
+    "setsWon": 5,
+    "teamId": "a",
+    "tournamentPoints": 6,
+    "wins": 2,
+    "winsIn2Sets": 1,
+    "winsIn3Sets": 1,
+  },
+  {
+    "losses": 3,
+    "name": "Team d",
+    "pointDifferential": 22,
+    "pointsAgainst": 149,
+    "pointsFor": 171,
+    "setDifferential": -6,
+    "setsLost": 6,
+    "setsWon": 0,
+    "teamId": "d",
+    "tournamentPoints": 0,
+    "wins": 0,
+    "winsIn2Sets": 0,
+    "winsIn3Sets": 0,
+  },
+]
+`;

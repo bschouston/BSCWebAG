@@ -8,6 +8,7 @@
  *   npx tsx --env-file=.env.local scripts/fix-tournament-tracker.ts --apply
  */
 import { readFileSync } from "node:fs";
+import { snapshotAllowsWrite } from "@bsc/shared/tournament-guard";
 import { initializeApp, getApps, cert, type ServiceAccount } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
@@ -48,6 +49,11 @@ async function main() {
     console.log(`    source event sportId="${sportId}"`);
 
     if (!sportId || sportId === "volleyball") continue;
+
+    if (!snapshotAllowsWrite(doc, "maintenance")) {
+      console.log("    -> SKIPPED: tournament is archived");
+      continue;
+    }
 
     const newTrackerId = `${sportId}.v1`;
     if (!apply) {

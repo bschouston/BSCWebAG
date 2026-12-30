@@ -1,3 +1,4 @@
+import { assertSnapshotWritable } from "@bsc/shared/tournament-guard";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import {
   DEFAULT_SET_RULES,
@@ -92,6 +93,7 @@ export async function simulateTournamentMatch(
     matchRef.get(),
   ]);
   if (!tournamentSnap.exists) throw new Error("Tournament not found");
+  assertSnapshotWritable(tournamentSnap, "capture");
   if (!matchSnap.exists) throw new Error("Match not found");
 
   const tournament = tournamentSnap.data() as { statTrackerId?: string };
@@ -302,6 +304,7 @@ export async function simulateAllUpcomingMatches(
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const tournamentSnap = await tournamentRef.get();
   if (!tournamentSnap.exists) throw new Error("Tournament not found");
+  assertSnapshotWritable(tournamentSnap, "capture");
 
   const matchesSnap = await tournamentRef.collection("matches").get();
   const simulated: SimulateMatchResult[] = [];

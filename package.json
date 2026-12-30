@@ -22,7 +22,12 @@
     "build": "npm run build:web && npm run build:tracker && npm run build:fantasy",
     "start": "node server.js",
     "start:tracker-server": "node server-tracker.js",
-    "lint": "npm run lint:web"
+    "lint": "npm run lint:web",
+    "typecheck": "tsc --noEmit -p apps/web && tsc --noEmit -p apps/tracker && tsc --noEmit -p apps/fantasy",
+    "test": "vitest run",
+    "test:emulator": "node tests/run-emulator.mjs"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.7"
   }
 }
-

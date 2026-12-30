@@ -1,3 +1,4 @@
+import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import {
@@ -69,6 +70,7 @@ export async function POST(
         t.get(matchRef),
         t.get(tournamentRef.collection("locks").doc(`${matchId}_A`)),
         t.get(tournamentRef.collection("locks").doc(`${matchId}_B`)),
+        assertTournamentWritable(adminDb, tournamentId, "capture", t),
       ]);
 
       if (!matchSnap.exists) return { status: 404 as const, error: "Match not found" };
@@ -276,6 +278,7 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err) {
+    if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse();
     console.error("Match status change failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

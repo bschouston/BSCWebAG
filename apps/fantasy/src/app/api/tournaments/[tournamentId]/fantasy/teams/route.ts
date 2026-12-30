@@ -1,3 +1,4 @@
+import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { defaultFantasyConfig, isFantasyTeamEffectivelyLocked } from "@bsc/shared";
@@ -55,6 +56,8 @@ export async function PATCH(
   const auth = await requireFantasyAdmin(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
+  if (readOnly) return readOnly;
   const body = (await req.json().catch(() => ({}))) as { locked?: boolean };
   if (typeof body.locked !== "boolean") {
     return NextResponse.json({ error: "locked must be a boolean" }, { status: 400 });

@@ -6,6 +6,14 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ConfirmTypeDeleteDialog } from "@/components/tournament/confirm-type-delete-dialog";
 
 type TournamentMeta = {
@@ -21,6 +29,7 @@ export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) 
   const [tournament, setTournament] = useState<TournamentMeta | null>(null);
   const [busy, setBusy] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +60,7 @@ export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) 
     };
   }, [tournamentId, user]);
 
-  const setStatus = async (status: "ACTIVE" | "ARCHIVED") => {
+  const setStatus = async (status: "ARCHIVED") => {
     setBusy(true);
     setError(null);
     try {
@@ -72,6 +81,7 @@ export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) 
       setError(e instanceof Error ? e.message : "Failed to update status");
     } finally {
       setBusy(false);
+      setArchiveOpen(false);
     }
   };
 
@@ -129,12 +139,17 @@ export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) 
           ) : null}
         </div>
         {error ? <p className="text-sm text-destructive mt-1">{error}</p> : null}
+        {tournament?.status === "ARCHIVED" ? (
+          <p className="text-sm text-muted-foreground mt-1">
+            This tournament is archived and read-only.
+          </p>
+        ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" asChild>
           <Link href="/admin/trackers">Tracker Logins</Link>
         </Button>
-        {tournament?.eventId ? (
+        {tournament?.eventId && tournament.status !== "ARCHIVED" ? (
           <Button
             variant="outline"
             size="sm"
@@ -144,21 +159,42 @@ export function TournamentHubHeader({ tournamentId }: { tournamentId: string }) 
             Undo convert
           </Button>
         ) : null}
-        {tournament?.status === "ARCHIVED" ? (
-          <Button size="sm" disabled={busy} onClick={() => void setStatus("ACTIVE")}>
-            {busy ? "Updating…" : "Unarchive / Publish"}
-          </Button>
-        ) : (
+        {tournament?.status === "ARCHIVED" ? null : (
           <Button
             variant="outline"
             size="sm"
             disabled={busy || !tournament}
-            onClick={() => void setStatus("ARCHIVED")}
+            onClick={() => setArchiveOpen(true)}
           >
-            {busy ? "Updating…" : "Archive"}
+            Archive
           </Button>
         )}
       </div>
+
+      <Dialog open={archiveOpen} onOpenChange={(open) => !busy && setArchiveOpen(open)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Archive this tournament?</DialogTitle>
+            <DialogDescription>
+              &ldquo;{tournament?.name ?? "This tournament"}&rdquo; will be hidden from the public
+              and become read-only. Its teams, matches, and stats can&apos;t be changed afterward,
+              and it can&apos;t be unarchived.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={() => setArchiveOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="bg-[#1a3556] text-white dark:bg-[#ffd700] dark:text-[#122540] disabled:bg-muted disabled:text-foreground disabled:opacity-100"
+              disabled={busy}
+              onClick={() => void setStatus("ARCHIVED")}
+            >
+              {busy ? "Archiving…" : "Archive tournament"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmTypeDeleteDialog
         open={undoOpen}
