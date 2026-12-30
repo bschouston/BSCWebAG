@@ -17,6 +17,9 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ tournamentId: string; matchId: string }> }
 ) {
+  const { error } = await requireAdmin(req);
+  if (error) return error;
+
   const adminDb = getAdminDb();
   const { tournamentId, matchId } = await params;
   const snap = await adminDb

@@ -39,18 +39,25 @@ service firebase.storage {
     }
 
     // Registration uploads: users are usually NOT signed in on the public form.
-    // Allow first-time upload only (resource == null); admins can modify/delete when signed in.
     match /registration-photos/{eventId}/{fileName} {
-      allow write: if (resource == null && registrationFileOk())
-        || (resource != null && isSignedIn());
-      // Tokenized download URLs + admin previews; paths are unguessable (eventId + registration id)
-      allow read: if true;
+      // Photos only. SVG is excluded because it can carry scripts.
+      // `create` also covers overwriting an existing file, so require a new path.
+      allow create: if resource == null
+        && registrationFileOk()
+        && request.resource.contentType.matches('image/.*')
+        && !request.resource.contentType.matches('image/svg.*');
+      allow update, delete: if false;
+      // getDownloadURL needs single-file reads; listing the folder is not allowed.
+      allow get: if true;
+      allow list: if false;
     }
 
     // Fantasy team logos: owner uploads under their uid path.
     match /fantasy/{tournamentId}/{uid}/{fileName} {
       allow read: if true;
-      allow write: if isSignedIn()
+      allow update, delete: if false;
+      allow create: if resource == null
+        && isSignedIn()
         && request.auth.uid == uid
         && request.resource.size > 0
         && request.resource.size < 5 * 1024 * 1024

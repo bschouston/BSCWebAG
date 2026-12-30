@@ -69,21 +69,26 @@ async function resolveTournamentNames(
 }
 
 export async function GET(req: NextRequest) {
-  // Allow admin/super-admin to list all; tracker/member can list ACTIVE only (for later tracker app).
+  // Admins can list every tournament; everyone else sees only public live ones.
   const decoded = await verifyAuth(req);
-  const role = (decoded as any)?.role as string | undefined;
 
   const adminDb = getAdminDb();
   const status = new URL(req.url).searchParams.get("status");
 
   try {
+    // Role comes from Firestore because custom claims may be missing.
+    const role = decoded
+      ? ((await adminDb.collection("users").doc(decoded.uid).get()).data()?.role as
+          | string
+          | undefined)
+      : undefined;
+
     // Avoid requiring composite indexes by not combining where(status) + orderBy(createdAt).
     // We fetch and sort in-memory instead.
     let query: FirebaseFirestore.Query<FirebaseFirestore.DocumentData> =
       adminDb.collection("tournaments");
 
-    const isAdmin =
-      role === "ADMIN" || role === "SUPER_ADMIN" || role === "TRACKER";
+    const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
 
     if (!isAdmin) {
       // unauthenticated/public: only active
@@ -97,7 +102,10 @@ export async function GET(req: NextRequest) {
     }
 
     const snap = await query.get();
-    const tournaments = snap.docs.map((d) => {
+    const visibleDocs = isAdmin
+      ? snap.docs
+      : snap.docs.filter((d) => d.data().publicLiveEnabled !== false);
+    const tournaments = visibleDocs.map((d) => {
       const data = d.data() as any;
       return {
         id: d.id,

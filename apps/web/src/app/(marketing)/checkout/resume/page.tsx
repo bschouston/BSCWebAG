@@ -170,15 +170,6 @@ export default async function ResumeCheckoutPage({ searchParams }: PageProps) {
     // ── Show payment action (full payment only) ───────────────────────────────
     const amount: number = registrationFeeAmount(eventData?.registrationFees) ?? 120;
 
-    // Build edit URL based on the event's registration form
-    const formId =
-      typeof eventData?.registrationFormId === "string"
-        ? eventData.registrationFormId.trim()
-        : "";
-    const editUrl = formId
-        ? `/register/f/${formId}?eventId=${eventId}&edit=${registrationId}`
-        : null;
-
     return (
         <div className="container mx-auto px-4 py-16 flex flex-col items-center justify-center min-h-[60vh]">
             <div className="mb-8 text-center">
@@ -194,7 +185,6 @@ export default async function ResumeCheckoutPage({ searchParams }: PageProps) {
                 eventTitle={eventTitle}
                 amount={amount}
                 name={name}
-                editUrl={editUrl}
             />
         </div>
     );

@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { CreditCard, Loader2, Pencil } from "lucide-react";
+import { CreditCard, Loader2 } from "lucide-react";
 
 interface Props {
     eventId: string;
@@ -11,7 +10,6 @@ interface Props {
     eventTitle: string;
     amount: number;
     name: string;
-    editUrl: string | null;
 }
 
 export default function ResumePaymentOptions({
@@ -20,7 +18,6 @@ export default function ResumePaymentOptions({
     eventTitle,
     amount,
     name,
-    editUrl,
 }: Props) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -100,18 +97,6 @@ export default function ResumePaymentOptions({
             )}
 
             <p className="text-xs text-center text-muted-foreground">Secured by Stripe</p>
-
-            {editUrl && (
-                <div className="border-t pt-4 text-center">
-                    <p className="text-xs text-muted-foreground mb-2">Need to make changes?</p>
-                    <Link href={editUrl}>
-                        <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground">
-                            <Pencil className="h-3.5 w-3.5" />
-                            Edit Registration Details
-                        </Button>
-                    </Link>
-                </div>
-            )}
         </div>
     );
 }

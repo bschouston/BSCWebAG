@@ -7,9 +7,12 @@ export const dynamic = "force-dynamic";
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ tournamentId: string }> }
 ) {
+  const { error } = await requireAdmin(req);
+  if (error) return error;
+
   const adminDb = getAdminDb();
   const { tournamentId } = await params;
   const snap = await adminDb

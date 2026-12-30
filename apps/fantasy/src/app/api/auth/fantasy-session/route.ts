@@ -28,6 +28,7 @@ export async function POST(req: NextRequest) {
     if (signInProvider === "password") {
       if (
         !existing ||
+        existing.role !== "FANTASY" ||
         existing.isFantasyUser !== true ||
         existing.isFantasyAdmin !== true ||
         existing.fantasyAuthType !== "password"

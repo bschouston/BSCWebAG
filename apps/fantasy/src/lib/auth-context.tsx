@@ -35,6 +35,7 @@ const AuthContext = createContext<AuthContextType>({
 
 export function isFantasyAdminProfile(profile: FantasyUserProfile | null | undefined): boolean {
   return (
+    profile?.role === "FANTASY" &&
     profile?.isFantasyAdmin === true &&
     profile?.fantasyAuthType === "password" &&
     profile?.fantasyDisabled !== true

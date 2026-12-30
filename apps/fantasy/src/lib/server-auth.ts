@@ -48,7 +48,10 @@ async function resolveUser(
       uid,
       displayName: displayName || "Fantasy user",
       email: (data.email as string | null | undefined) ?? tokenEmail ?? null,
-      isFantasyAdmin: data.isFantasyAdmin === true && data.fantasyAuthType === "password",
+      isFantasyAdmin:
+        data.role === "FANTASY" &&
+        data.isFantasyAdmin === true &&
+        data.fantasyAuthType === "password",
       fantasyAuthType:
         data.fantasyAuthType === "password" || data.fantasyAuthType === "google"
           ? data.fantasyAuthType

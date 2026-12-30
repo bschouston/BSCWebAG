@@ -59,7 +59,50 @@ service cloud.firestore {
         "billingUnfrozenAt",
         "billingUnfrozenBy",
         "billingUnfreezeNote",
-        "calendarFeedToken"
+        "calendarFeedToken",
+        "isFantasyAdmin",
+        "fantasyAuthType",
+        "identityOverride",
+        "trackerDisabled"
+      ]);
+    }
+
+    // Self-created profiles may only carry the defaults written at first login.
+    function userCreateHasNoPrivilegedKeys() {
+      return request.resource.data.get("isActive", true) == true &&
+        !request.resource.data.keys().hasAny([
+        "itsNumber",
+        "isFantasyUser",
+        "fantasyDisabled",
+        "isTrackerDevice",
+        "isTrackerAdmin",
+        "stripeCustomerId",
+        "stripeCustomerIdTest",
+        "walletStripeMode",
+        "defaultPaymentMethodId",
+        "defaultPaymentMethodIdTest",
+        "cardBrand",
+        "cardBrandTest",
+        "cardLast4",
+        "cardLast4Test",
+        "cardExpMonth",
+        "cardExpMonthTest",
+        "cardExpYear",
+        "cardExpYearTest",
+        "tokenAutoReplenishPackageId",
+        "billingFrozen",
+        "billingFrozenAt",
+        "billingFrozenReason",
+        "billingFreezeDisputeId",
+        "billingFreezeMeta",
+        "billingUnfrozenAt",
+        "billingUnfrozenBy",
+        "billingUnfreezeNote",
+        "calendarFeedToken",
+        "isFantasyAdmin",
+        "fantasyAuthType",
+        "identityOverride",
+        "trackerDisabled"
       ]);
     }
 
@@ -78,7 +121,8 @@ service cloud.firestore {
       allow read: if isOwner(userId) || isAdmin();
       allow create: if isAuthenticated() && request.auth.uid == userId
         && request.resource.data.role == "MEMBER"
-        && request.resource.data.tokenBalance == 0;
+        && request.resource.data.tokenBalance == 0
+        && userCreateHasNoPrivilegedKeys();
       allow update: if isAdmin()
         || (isOwner(userId) && userPrivilegedKeysUnchanged());
       allow delete: if isAdmin();
@@ -189,11 +233,14 @@ service cloud.firestore {
     // Admins also get realtime client reads (e.g. live scores in the admin
     // schedule), including DRAFT tournaments.
     function canReadTournament(tournamentId) {
-      return tournamentIsLive(tournamentId) || isAdmin() || isFantasyUser();
+      return tournamentIsLive(tournamentId) || isAdmin() ||
+        (isFantasyUser() &&
+          get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == "ACTIVE");
     }
 
     match /tournaments/{tournamentId} {
-      allow read: if isAdmin() || isFantasyUser() ||
+      allow read: if isAdmin() ||
+        (isFantasyUser() && resource.data.status == "ACTIVE") ||
         (resource.data.status == "ACTIVE" &&
           (!("publicLiveEnabled" in resource.data) || resource.data.publicLiveEnabled != false));
       allow write: if false;
@@ -242,14 +289,12 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
-      // Fantasy config + teams: client reads for owners/admins; all writes via Admin SDK APIs.
+      // Fantasy config + teams are served only through Admin SDK APIs.
       match /fantasy/{docId} {
-        allow read: if isFantasyUser() || isAdmin();
-        allow write: if false;
+        allow read, write: if false;
       }
       match /fantasyTeams/{ownerUid} {
-        allow read: if isFantasyUser() || isAdmin();
-        allow write: if false;
+        allow read, write: if false;
       }
     }
 

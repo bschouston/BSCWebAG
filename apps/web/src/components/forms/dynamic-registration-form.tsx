@@ -11,6 +11,12 @@ import { Loader2, Upload, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { storage } from "@/lib/firebase/client";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
+import {
+  REGISTRATION_PHOTO_ACCEPT,
+  registrationPhotoError,
+  registrationPhotoPath,
+  registrationPhotoType,
+} from "@/lib/registration-photo";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -354,6 +360,7 @@ export function DynamicRegistrationForm({
   const [adminSuccess, setAdminSuccess] = useState<string | null>(null);
   const [photoFiles, setPhotoFiles] = useState<Record<string, File | null>>({});
   const [photoPreviews, setPhotoPreviews] = useState<Record<string, string | null>>({});
+  const [photoErrors, setPhotoErrors] = useState<Record<string, string | null>>({});
   const sigRefs = useRef<Record<string, SignatureCanvas | null>>({});
   const { resolvedTheme } = useTheme();
   const sigPenColor = resolvedTheme === "dark" ? "#ffffff" : "#000000";
@@ -486,18 +493,17 @@ export function DynamicRegistrationForm({
           const file = photoFiles[field.id];
           if (file) {
             // Storage rules only allow unauthenticated first-time uploads under registration-photos/
-            const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-            const path = `registration-photos/${eventId}/${Date.now()}_${safeName}`;
+            const path = registrationPhotoPath(eventId, file);
             const ref = storageRef(storage, path);
             try {
               await uploadBytes(ref, file, {
-                contentType: file.type || "application/octet-stream",
+                contentType: registrationPhotoType(file) ?? file.type,
               });
               payload[field.id] = await getDownloadURL(ref);
             } catch (uploadErr) {
               console.error("Photo upload failed", uploadErr);
               throw new Error(
-                `Photo upload failed for "${field.label}". Try a smaller JPG/PNG (under 10MB) and submit again.`
+                `Photo upload failed for "${field.label}". Try a smaller JPG or PNG (under 20MB) and submit again.`
               );
             }
           } else if (field.required && !values[field.id]) {
@@ -849,10 +855,16 @@ export function DynamicRegistrationForm({
               <input
                 id={`photo-input-${field.id}`}
                 type="file"
-                accept="image/*,.pdf,.heic,.heif"
+                accept={REGISTRATION_PHOTO_ACCEPT}
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0] ?? null;
+                  const invalid = file ? registrationPhotoError(file) : null;
+                  setPhotoErrors((p) => ({ ...p, [field.id]: invalid }));
+                  if (invalid) {
+                    e.target.value = "";
+                    return;
+                  }
                   setPhotoFiles((p) => ({ ...p, [field.id]: file }));
                   if (file) {
                     const url = URL.createObjectURL(file);
@@ -871,6 +883,7 @@ export function DynamicRegistrationForm({
                   className="gap-2 text-muted-foreground"
                   onClick={() => {
                     setPhotoFiles((p) => ({ ...p, [field.id]: null }));
+                    setPhotoErrors((p) => ({ ...p, [field.id]: null }));
                     setPhotoPreviews((p) => ({ ...p, [field.id]: null }));
                     form.setValue(field.id as any, "");
                   }}
@@ -879,8 +892,13 @@ export function DynamicRegistrationForm({
                 </Button>
               )}
             </div>
+            {photoErrors[field.id] && (
+              <p role="alert" className="text-sm text-destructive">
+                {photoErrors[field.id]}
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
-              Supports jpeg, png, heic, pdf, and other common file types (max 20MB).
+              Photos only, such as JPG, PNG, or HEIC (max 20MB).
             </p>
             {fieldSublabel(catalog, field.type) ? (
               <p className="text-xs text-muted-foreground">{fieldSublabel(catalog, field.type)}</p>
