@@ -22,9 +22,10 @@ import {
 
 import type { EngineSummary } from "@bsc/shared";
 import { ScoringHelp } from "@/components/admin/scoring-help";
+import { isBlockedProfileField } from "@/lib/archive/privacy";
 
 type TrackerOption = { id: string; name: string; sport: string; version?: string; engine: EngineSummary | null };
-type FormField = { id: string; label: string; enabled?: boolean };
+type FormField = { id: string; label: string; type?: string; enabled?: boolean };
 
 type ConvertTournamentDialogProps = {
   event: { id: string; title: string; registrationFormId?: string | null } | null;
@@ -100,6 +101,7 @@ export function ConvertTournamentDialog({
           .map((field) => ({
             id: field.id,
             label: field.label?.trim() || field.id,
+            type: field.type,
           }));
         if (cancelled) return;
         setTrackers((trackerData.trackers ?? []) as TrackerOption[]);
@@ -131,10 +133,13 @@ export function ConvertTournamentDialog({
 
   const summary = useMemo(() => nameFieldIds.map(fieldLabel).join(", "), [nameFieldIds, fields]);
 
+  const isSensitive = (field: FormField) => isBlockedProfileField(field.id, field.label, field.type);
+
   const toggleField = (id: string, checked: boolean) => {
+    const field = fields.find((item) => item.id === id);
     setVisibility((prev) => {
       const next = { ...prev };
-      if (checked) next[id] = "";
+      if (checked) next[id] = field && isSensitive(field) ? "private" : "";
       else delete next[id];
       return next;
     });
@@ -325,7 +330,7 @@ export function ConvertTournamentDialog({
             <div className="space-y-2">
               <Label className="text-foreground">Other fields</Label>
               <p className="text-sm text-muted-foreground">
-                Check a field to copy it onto the player, then mark it public or private. Nothing is selected for you.
+                Check a field to copy it onto the player, then mark it public or private. Sensitive fields start unchecked and default to private if you copy them. You can still mark any copied field public.
               </p>
               {profileFields.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No other fields on this form.</p>
@@ -340,7 +345,12 @@ export function ConvertTournamentDialog({
                             checked={checked}
                             onCheckedChange={(value) => toggleField(field.id, value === true)}
                           />
-                          {field.label}
+                          <span>
+                            {field.label}
+                            {isSensitive(field) ? (
+                              <span className="ml-2 text-xs text-muted-foreground">Sensitive · recommended private</span>
+                            ) : null}
+                          </span>
                         </label>
                         {checked && (
                           <Select

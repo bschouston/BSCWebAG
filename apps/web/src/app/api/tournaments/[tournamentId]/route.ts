@@ -4,7 +4,9 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import {
   PlayoffBracketDocSchema,
   PlayoffConfigSchema,
+  PRACTICE_LIVE_MESSAGE,
   findEngine,
+  isPracticeTournament,
   livePageTitle,
   registrationNavTitle,
 } from "@bsc/shared";
@@ -41,7 +43,7 @@ export async function GET(
   // Public can only view active + live enabled tournaments.
   if (!isAdmin) {
     const liveEnabled = data.publicLiveEnabled !== false; // default true for older docs
-    if (data.status !== "ACTIVE" || !liveEnabled) {
+    if (data.status !== "ACTIVE" || !liveEnabled || isPracticeTournament(data)) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
   }
@@ -91,6 +93,13 @@ export async function PATCH(
 
   const updates: Record<string, unknown> = {};
 
+  if (body.practice !== undefined) {
+    return NextResponse.json(
+      { error: "Practice tournaments cannot be turned into a real tournament." },
+      { status: 400 }
+    );
+  }
+
   if (body.publicIframeEmbedHtml !== undefined) {
     if (body.publicIframeEmbedHtml !== null && typeof body.publicIframeEmbedHtml !== "string") {
       return NextResponse.json({ error: "publicIframeEmbedHtml must be a string or null" }, { status: 400 });
@@ -101,6 +110,12 @@ export async function PATCH(
   if (body.publicLiveEnabled !== undefined) {
     if (typeof body.publicLiveEnabled !== "boolean") {
       return NextResponse.json({ error: "publicLiveEnabled must be boolean" }, { status: 400 });
+    }
+    if (body.publicLiveEnabled === true) {
+      const current = (await getAdminDb().collection("tournaments").doc(tournamentId).get()).data();
+      if (isPracticeTournament(current)) {
+        return NextResponse.json({ error: PRACTICE_LIVE_MESSAGE }, { status: 409 });
+      }
     }
     updates.publicLiveEnabled = body.publicLiveEnabled;
   }

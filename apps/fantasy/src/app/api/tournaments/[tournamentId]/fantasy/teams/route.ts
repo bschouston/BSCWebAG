@@ -4,6 +4,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { defaultFantasyConfig, isFantasyTeamEffectivelyLocked } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyAdmin, requireFantasyUser } from "@/lib/server-auth";
+import { refusePracticeTournament } from "@/lib/practice";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,8 @@ export async function GET(
   const auth = await requireFantasyUser(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const adminDb = getAdminDb();
 
   const [teamsSnap, configSnap] = await Promise.all([
@@ -56,6 +59,8 @@ export async function PATCH(
   const auth = await requireFantasyAdmin(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
   if (readOnly) return readOnly;
   const body = (await req.json().catch(() => ({}))) as { locked?: boolean };

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import {
+  isPracticeTournament,
   livePageTitle,
   registrationNavTitle,
 } from "@bsc/shared";
@@ -12,6 +13,7 @@ import {
   tournamentTrackerSettingsDoc,
   tournamentTrackerSettingsRef,
 } from "@bsc/shared/server";
+import { cloneTournamentForPractice } from "@/lib/practice-tournament";
 
 export const dynamic = "force-dynamic";
 
@@ -105,7 +107,7 @@ export async function GET(req: NextRequest) {
     const snap = await query.get();
     const visibleDocs = isAdmin
       ? snap.docs
-      : snap.docs.filter((d) => d.data().publicLiveEnabled !== false);
+      : snap.docs.filter((d) => d.data().publicLiveEnabled !== false && !isPracticeTournament(d.data()));
     const tournaments = visibleDocs.map((d) => {
       const data = d.data() as any;
       return {
@@ -147,7 +149,36 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const statTrackerId = String(body?.statTrackerId ?? "").trim();
+    const practice = body?.practice === true;
+    const cloneFrom = String(body?.cloneFrom ?? "").trim();
+    if (cloneFrom && !practice) {
+      return NextResponse.json({ error: "Only a practice tournament can clone another tournament." }, { status: 400 });
+    }
+
+    let statTrackerId = String(body?.statTrackerId ?? "").trim();
+    let sourceSettings: Record<string, unknown> | null = null;
+    let sourceFields: Record<string, unknown> | null = null;
+    if (cloneFrom) {
+      const sourceSnap = await adminDb.collection("tournaments").doc(cloneFrom).get();
+      if (!sourceSnap.exists) {
+        return NextResponse.json({ error: "Tournament to clone was not found" }, { status: 404 });
+      }
+      const source = sourceSnap.data() ?? {};
+      statTrackerId = String(source.statTrackerId ?? "").trim();
+      const scoring = statTrackerId ? await scoringFieldsForNewTournament(adminDb, statTrackerId) : null;
+      sourceFields = {
+        ...(scoring?.fields ?? {}),
+        statTrackerId,
+        engine: source.engine ?? scoring?.fields.engine ?? null,
+        statTrackerVersion: source.statTrackerVersion ?? scoring?.tracker.version ?? null,
+        standingsConfig: source.standingsConfig ?? scoring?.fields.standingsConfig ?? null,
+      };
+      const settingsSnap = await tournamentTrackerSettingsRef(adminDb, cloneFrom).get();
+      if (!settingsSnap.exists) {
+        return NextResponse.json({ error: "That tournament has no saved tracker settings to clone." }, { status: 409 });
+      }
+      sourceSettings = settingsSnap.data() as Record<string, unknown>;
+    }
 
     if (!name) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
@@ -155,7 +186,9 @@ export async function POST(req: NextRequest) {
     if (!statTrackerId) {
       return NextResponse.json({ error: "statTrackerId is required" }, { status: 400 });
     }
-    const { fields, config } = await scoringFieldsForNewTournament(adminDb, statTrackerId);
+    const created = sourceFields
+      ? { fields: sourceFields, config: null }
+      : await scoringFieldsForNewTournament(adminDb, statTrackerId);
 
     const now = Timestamp.now();
     const ref = adminDb.collection("tournaments").doc();
@@ -163,17 +196,26 @@ export async function POST(req: NextRequest) {
     batch.set(ref, {
       name,
       status,
-      statTrackerVersion: body?.statTrackerVersion ?? null,
-      ...fields,
-      publicLiveEnabled: status === "ACTIVE",
+      statTrackerVersion:
+        body?.statTrackerVersion ??
+        ("statTrackerVersion" in created.fields ? created.fields.statTrackerVersion : null) ??
+        null,
+      ...created.fields,
+      publicLiveEnabled: practice ? false : status === "ACTIVE",
       publicIframeEmbedHtml: null,
       ownPasscode: true,
+      ...(practice ? { practice: true } : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: user.uid,
     });
-    batch.set(tournamentTrackerSettingsRef(adminDb, ref.id), tournamentTrackerSettingsDoc(config));
+    batch.set(
+      tournamentTrackerSettingsRef(adminDb, ref.id),
+      sourceSettings ?? tournamentTrackerSettingsDoc(created.config!)
+    );
     await batch.commit();
+
+    if (cloneFrom) await cloneTournamentForPractice(adminDb, cloneFrom, ref.id);
 
     return NextResponse.json({ id: ref.id });
   } catch (err) {

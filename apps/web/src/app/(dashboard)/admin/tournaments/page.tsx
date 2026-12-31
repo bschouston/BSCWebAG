@@ -26,6 +26,7 @@ type TournamentRow = {
   name: string;
   status: "DRAFT" | "ACTIVE" | "ARCHIVED" | string;
   statTrackerId: string;
+  practice?: boolean;
 };
 
 export default function AdminTournamentsPage() {
@@ -222,6 +223,7 @@ export default function AdminTournamentsPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
+                      {t.practice ? <Badge variant="outline">Practice</Badge> : null}
                       <Badge
                         variant={
                           t.status === "ACTIVE"

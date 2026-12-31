@@ -2,6 +2,7 @@ import { tournamentWriteBlock } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyUser } from "@/lib/server-auth";
+import { refusePracticeTournament } from "@/lib/practice";
 import {
   ageFromDob,
   parseCachedSkills,
@@ -22,6 +23,8 @@ export async function GET(
   if (auth.error) return auth.error;
 
   const { tournamentId, playerId } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const adminDb = getAdminDb();
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const playerRef = tournamentRef.collection("players").doc(playerId);

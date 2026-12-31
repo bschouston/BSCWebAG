@@ -14,6 +14,7 @@ export type ChampionPlayer = {
   displayName: string;
   number?: number | null;
   photoUrl?: string | null;
+  portraitUrl?: string | null;
 };
 
 function PlayerAvatar({
@@ -24,7 +25,7 @@ function PlayerAvatar({
   delay: number;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const photo = player.photoUrl?.trim() || null;
+  const photo = player.portraitUrl?.trim() || player.photoUrl?.trim() || null;
   const showPhoto = !!photo && !imgFailed;
   const initials = player.displayName
     .split(/\s+/)

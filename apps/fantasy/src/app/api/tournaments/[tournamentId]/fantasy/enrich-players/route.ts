@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { DocumentReference, DocumentSnapshot, Firestore } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyUser } from "@/lib/server-auth";
+import { refusePracticeTournament } from "@/lib/practice";
 import {
   hasCachedPublicProfile,
   parseCachedSkills,
@@ -36,6 +37,8 @@ export async function POST(
   if (auth.error) return auth.error;
 
   const { tournamentId } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const adminDb = getAdminDb();
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const tournamentSnap = await tournamentRef.get();

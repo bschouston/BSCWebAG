@@ -11,6 +11,7 @@ import {
 import { loadScoringContext, tournamentErrorResponse } from "@bsc/shared/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyAdmin } from "@/lib/server-auth";
+import { refusePracticeTournament } from "@/lib/practice";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,8 @@ export async function GET(
   const auth = await requireFantasyAdmin(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const adminDb = getAdminDb();
 
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);

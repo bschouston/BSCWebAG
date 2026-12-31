@@ -1,3 +1,4 @@
+import { isPracticeTournament } from "@bsc/shared";
 import { tournamentWriteBlock } from "@bsc/shared/tournament-guard";
 import { getAdminDb } from "@/lib/firebase/admin";
 import {
@@ -66,7 +67,7 @@ export async function getPublicLiveTournament(
   if (!snap.exists) return null;
   const data = snap.data() as Record<string, unknown>;
   const liveEnabled = data.publicLiveEnabled !== false;
-  if (String(data.status ?? "") !== "ACTIVE" || !liveEnabled) return null;
+  if (String(data.status ?? "") !== "ACTIVE" || !liveEnabled || isPracticeTournament(data)) return null;
   return { ref, data };
 }
 
@@ -137,10 +138,13 @@ export async function buildPublicRosterPlayers(options: {
         number: null,
         photoUrl: null,
         teamId: assignedTeamId,
-        age: null,
+        age: typeof data.age === "number" && Number.isFinite(data.age) ? data.age : null,
         height: null,
         skills: [],
-        portraitUrl: typeof data.portraitUrl === "string" ? data.portraitUrl : null,
+        portraitUrl:
+          typeof data.portraitUrl === "string" && /^https?:\/\//i.test(data.portraitUrl.trim())
+            ? data.portraitUrl.trim()
+            : null,
         profile,
       });
     }

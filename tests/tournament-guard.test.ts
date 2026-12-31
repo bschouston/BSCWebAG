@@ -61,6 +61,8 @@ describe("guard coverage", () => {
       "apps/tracker/src/lib/tracker-audit.ts",
       "apps/web/src/app/(dashboard)/admin/tournaments/[tournamentId]/layout.tsx",
       "apps/web/src/lib/archive/source.ts",
+      "apps/web/src/lib/practice-tournament.ts",
+      "apps/fantasy/src/lib/practice.ts",
     ]);
     const guarded = new Set(handlers.map((h) => h.file));
     const files = ["web", "tracker", "fantasy"].flatMap((app) =>

@@ -113,6 +113,7 @@ describe("required setup", () => {
 
   const prepared = async (id: string) => {
     const t = await setup(id);
+    await t.ref.update({ practice: true, publicLiveEnabled: false });
     await t.lock("m1");
     await t.trk("status", "m1", { action: "start" });
     await t.finish("m2");

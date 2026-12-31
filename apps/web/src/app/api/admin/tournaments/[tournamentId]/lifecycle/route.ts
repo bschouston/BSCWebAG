@@ -7,6 +7,7 @@ import {
   tournamentReadOnlyResponse,
   type LifecycleAction,
 } from "@bsc/shared/tournament-guard";
+import { isPracticeTournament } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
 
@@ -36,14 +37,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tou
       }
       const now = Timestamp.now();
       const updates: Record<string, unknown> = { status: to, updatedAt: now, statusChangedBy: user.uid };
-      if (action === "activate") updates.publicLiveEnabled = true;
+      if (action === "activate") updates.publicLiveEnabled = isPracticeTournament(data) ? false : true;
       if (action === "complete") {
         updates.liveBeforeCompleted = data.publicLiveEnabled !== false;
         updates.publicLiveEnabled = false;
         updates.completedAt = now;
       }
       if (action === "reopen") {
-        updates.publicLiveEnabled = data.liveBeforeCompleted !== false;
+        updates.publicLiveEnabled = isPracticeTournament(data) ? false : data.liveBeforeCompleted !== false;
         updates.liveBeforeCompleted = FieldValue.delete();
         updates.completedAt = FieldValue.delete();
       }

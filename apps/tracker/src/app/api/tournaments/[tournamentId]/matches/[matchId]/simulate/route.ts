@@ -1,3 +1,4 @@
+import { isPracticeTournament, PRACTICE_SIMULATE_MESSAGE } from "@bsc/shared";
 import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { tournamentErrorResponse } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
@@ -20,6 +21,10 @@ export async function POST(
     const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "capture");
     if (readOnly) return readOnly;
     const adminDb = getAdminDb();
+    const tournamentSnap = await adminDb.collection("tournaments").doc(tournamentId).get();
+    if (!isPracticeTournament(tournamentSnap.data())) {
+      return NextResponse.json({ error: PRACTICE_SIMULATE_MESSAGE }, { status: 409 });
+    }
     const result = await simulateTournamentMatch(adminDb, tournamentId, matchId, {
       recordedBy: user.uid,
       rebuild: true,

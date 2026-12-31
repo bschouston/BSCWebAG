@@ -46,6 +46,7 @@ export default function PublicTournamentPage({
   );
   const [publicLiveEnabled, setPublicLiveEnabled] = useState(true);
   const [tournamentStatus, setTournamentStatus] = useState<string>("ACTIVE");
+  const [practice, setPractice] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -63,8 +64,9 @@ export default function PublicTournamentPage({
       const tData = await res.json();
       const t = tData?.tournament ?? {};
       setIframeHtml(String(t.publicIframeEmbedHtml ?? ""));
-      setPublicLiveEnabled(t.publicLiveEnabled !== false);
+      setPublicLiveEnabled(t.practice === true ? false : t.publicLiveEnabled !== false);
       setTournamentStatus(String(t.status ?? "ACTIVE"));
+      setPractice(t.practice === true);
       const tabs = normalizePublicTabs(t.publicTabs);
       setPublicTabs(tabs);
       setPublicDefaultTab(
@@ -116,7 +118,7 @@ export default function PublicTournamentPage({
         method: "PATCH",
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({
-          ...(tournamentStatus === "ACTIVE" ? { publicLiveEnabled } : {}),
+          ...(tournamentStatus === "ACTIVE" && !practice ? { publicLiveEnabled } : {}),
           publicIframeEmbedHtml: iframeHtml || null,
           publicTabs: tabs,
           publicDefaultTab: defaultTab,
@@ -154,20 +156,22 @@ export default function PublicTournamentPage({
               <label
                 htmlFor="public-live-enabled"
                 className={`flex items-start gap-3 rounded-md border px-3 py-3 ${
-                  tournamentStatus !== "ACTIVE" ? "opacity-60" : ""
+                  tournamentStatus !== "ACTIVE" || practice ? "opacity-60" : ""
                 }`}
               >
                 <Checkbox
                   id="public-live-enabled"
-                  checked={publicLiveEnabled}
-                  disabled={tournamentStatus !== "ACTIVE"}
+                  checked={practice ? false : publicLiveEnabled}
+                  disabled={tournamentStatus !== "ACTIVE" || practice}
                   onCheckedChange={(checked) => setPublicLiveEnabled(checked === true)}
                   className="mt-0.5"
                 />
                 <div className="space-y-1">
                   <span className="text-sm font-medium">Show on public live page</span>
                   <p className="text-xs text-muted-foreground">
-                    {tournamentStatus === "ARCHIVED"
+                    {practice
+                      ? "Practice tournaments stay hidden from the public live page."
+                      : tournamentStatus === "ARCHIVED"
                       ? "Archived tournaments stay hidden and are read-only."
                       : tournamentStatus === "DRAFT"
                       ? "The public live page turns on when you activate this tournament."

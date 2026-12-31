@@ -58,6 +58,7 @@ function playerFieldsForRegistration(
       displayName: built.displayName,
       profile: built.publicProfile,
       ...(built.portraitUrl ? { portraitUrl: built.portraitUrl } : {}),
+      ...(built.publicAge != null ? { age: built.publicAge } : {}),
     },
     privateDoc: {
       profile: built.privateProfile,

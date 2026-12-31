@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { livePageTitle, registrationNavTitle } from "@bsc/shared";
+import { isPracticeTournament, livePageTitle, registrationNavTitle } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyUser } from "@/lib/server-auth";
 
@@ -12,10 +12,12 @@ export async function GET(req: NextRequest) {
   const adminDb = getAdminDb();
   const snap = await adminDb.collection("tournaments").where("status", "==", "ACTIVE").get();
 
-  const tournaments = snap.docs.map((d) => ({
-    id: d.id,
-    ...(d.data() as Record<string, unknown>),
-  })) as Array<Record<string, unknown> & { id: string }>;
+  const tournaments = snap.docs
+    .filter((d) => !isPracticeTournament(d.data()))
+    .map((d) => ({
+      id: d.id,
+      ...(d.data() as Record<string, unknown>),
+    })) as Array<Record<string, unknown> & { id: string }>;
 
   const eventIds = [
     ...new Set(

@@ -19,7 +19,7 @@ async function resolveLiveTournamentId(): Promise<string | null> {
 
     const active = snap.docs
       .map((d) => ({ id: d.id, ...(d.data() as any) }))
-      .filter((t) => t.publicLiveEnabled !== false);
+      .filter((t) => t.publicLiveEnabled !== false && t.practice !== true);
 
     return sortByNewest(active)[0]?.id ?? null;
   } catch (err: unknown) {

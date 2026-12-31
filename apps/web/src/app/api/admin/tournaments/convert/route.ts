@@ -159,6 +159,7 @@ export async function POST(req: NextRequest) {
       teamId: null,
       profile: built.publicProfile,
       ...(built.portraitUrl ? { portraitUrl: built.portraitUrl } : {}),
+      ...(built.publicAge != null ? { age: built.publicAge } : {}),
       createdAt: now,
     });
     batch.set(tournamentRef.collection("playersPrivate").doc(playerRef.id), {

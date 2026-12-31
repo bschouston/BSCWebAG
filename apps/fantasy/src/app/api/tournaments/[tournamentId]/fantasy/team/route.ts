@@ -10,6 +10,7 @@ import {
 } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyUser } from "@/lib/server-auth";
+import { refusePracticeTournament } from "@/lib/practice";
 import type { Firestore } from "firebase-admin/firestore";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +37,8 @@ export async function GET(
   const auth = await requireFantasyUser(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const adminDb = getAdminDb();
 
   const [teamSnap, config] = await Promise.all([
@@ -75,6 +78,8 @@ export async function PUT(
   const auth = await requireFantasyUser(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
   if (readOnly) return readOnly;
   const adminDb = getAdminDb();

@@ -6,7 +6,7 @@ import { Button, Card, CardContent } from "@bsc/ui";
 import { TrackerShell } from "@/components/tracker-shell";
 import { useAuth } from "@/lib/auth-context";
 
-type TournamentRow = { id: string; name: string; status: string; statTrackerId: string };
+type TournamentRow = { id: string; name: string; status: string; statTrackerId: string; practice?: boolean };
 
 export default function Home() {
   const { user, profile, loading, signOut } = useAuth();
@@ -83,6 +83,7 @@ export default function Home() {
                     <div className="font-bold text-lg">{t.name}</div>
                     <div className="text-xs text-muted-foreground mt-0.5">
                       Tracker: {t.statTrackerId}
+                      {t.practice ? " · Practice" : ""}
                     </div>
                   </CardContent>
                 </Card>

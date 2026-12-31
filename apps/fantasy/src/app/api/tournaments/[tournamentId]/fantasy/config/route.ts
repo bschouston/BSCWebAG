@@ -4,6 +4,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { defaultFantasyConfig } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyAdmin, requireFantasyUser } from "@/lib/server-auth";
+import { refusePracticeTournament } from "@/lib/practice";
 import type { Firestore } from "firebase-admin/firestore";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +39,8 @@ export async function GET(
   const auth = await requireFantasyUser(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const snap = await configRef(getAdminDb(), tournamentId).get();
   const config = snap.exists
     ? { ...defaultFantasyConfig(), ...(snap.data() as object) }
@@ -52,6 +55,8 @@ export async function PUT(
   const auth = await requireFantasyAdmin(req);
   if (auth.error) return auth.error;
   const { tournamentId } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
   if (readOnly) return readOnly;
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;

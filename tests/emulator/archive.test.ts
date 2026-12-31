@@ -55,7 +55,19 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("lifecycle and archive", () => {
     expect((await call("web", "PATCH", "tournaments/[tournamentId]", { token: admin, params, body: { status: "ARCHIVED" } })).status).toBe(400);
     expect((await life("activate")).status).toBe(200);
     expect(await tour()).toMatchObject({ status: "ACTIVE", publicLiveEnabled: true });
-    expect((await call("tracker", "POST", "tournaments/[tournamentId]/matches/simulate-all", { token: tokens.tracker, params })).status).toBe(200);
+    expect((await call("tracker", "POST", "tournaments/[tournamentId]/matches/simulate-all", { token: tokens.tracker, params })).status).toBe(409);
+    for (const mid of ["m1", "m2", "m3"]) {
+      const winner = mid === "m2" ? "tc" : "ta";
+      await db.doc(`tournaments/cup/matches/${mid}`).update({
+        status: "COMPLETED", scoreA: 2, scoreB: 0, currentSet: 2,
+        setScores: [{ a: 25, b: 20 }, { a: 25, b: 20 }],
+        winnerTeamId: winner, playSeq: 1,
+      });
+      await db.doc(`tournaments/cup/matches/${mid}/plays/s1`).set({
+        seq: 1, teamKey: "A", setNumber: 1, entries: [{ playerId: "p01", statKey: "serve_ace" }],
+        pointTo: "A", deleted: false,
+      });
+    }
     expect((await life("complete")).status).toBe(200);
     expect(await tour()).toMatchObject({ status: "COMPLETED", publicLiveEnabled: false });
     expect((await life("reopen")).status).toBe(200);
@@ -91,7 +103,7 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("lifecycle and archive", () => {
     expect((await step({ action: "freeze", options: { title: "x" } }, admin)).status).toBe(403);
     const s = await status();
     expect(s.state).toBe("review");
-    expect(s.review.flags.map((f: any) => f.id)).toEqual(["simulated", "champion"]);
+    expect(s.review.flags.map((f: any) => f.id)).toEqual(["champion"]);
   });
 
   it("freezes, previews, and cancels", async () => {

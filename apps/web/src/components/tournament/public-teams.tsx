@@ -64,6 +64,7 @@ export type PublicTeamsPlayerDoc = {
   skills?: unknown;
   portraitUrl?: string | null;
   profile?: unknown;
+  age?: number | null;
 };
 
 function playerDocToRosterPlayer(doc: PublicTeamsPlayerDoc): PublicTeamsPlayer {
@@ -92,10 +93,16 @@ function playerDocToRosterPlayer(doc: PublicTeamsPlayerDoc): PublicTeamsPlayer {
     displayName: String(doc.displayName ?? "Player").trim() || "Player",
     number,
     photoUrl: typeof doc.photoUrl === "string" ? doc.photoUrl : null,
-    age: ageFromDob(dob),
+    age:
+      typeof doc.age === "number" && Number.isFinite(doc.age)
+        ? doc.age
+        : ageFromDob(dob),
     height: typeof doc.height === "string" && doc.height.trim() ? doc.height.trim() : null,
     skills: parseCachedSkills(doc.skills),
-    portraitUrl: typeof doc.portraitUrl === "string" ? doc.portraitUrl : null,
+    portraitUrl:
+      typeof doc.portraitUrl === "string" && /^https?:\/\//i.test(doc.portraitUrl.trim())
+        ? doc.portraitUrl.trim()
+        : null,
     profile,
   };
 }
@@ -196,7 +203,11 @@ function PlayerRow({
       <div className="min-w-0 flex-1 text-left">
         <div className="truncate text-sm font-bold leading-tight sm:text-base">{player.displayName}</div>
         {chosenProfile ? (
-          player.profile && player.profile.length > 0 ? (
+          <>
+            {player.age != null ? (
+              <div className="mt-1 text-xs text-muted-foreground tabular-nums sm:text-sm">Age {player.age}</div>
+            ) : null}
+            {player.profile && player.profile.length > 0 ? (
             <dl className="mt-1 space-y-0.5 text-xs text-foreground sm:text-sm">
               {player.profile.map((line) => (
                 <div key={line.id} className="break-words">
@@ -205,7 +216,8 @@ function PlayerRow({
                 </div>
               ))}
             </dl>
-          ) : null
+            ) : null}
+          </>
         ) : metaBits.length > 0 ? (
           <div className="mt-1 text-xs text-muted-foreground tabular-nums sm:text-sm">
             {metaBits.join(" · ")}

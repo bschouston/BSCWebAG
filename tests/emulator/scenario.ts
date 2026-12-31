@@ -92,16 +92,14 @@ export async function runLifecycle(tokens: Tokens, status: string) {
   await snap("synced");
   await step("web", "PATCH", "admin/events/[eventId]/registrations/[registrationId]", { eventId, registrationId: "late" }, { status: "CANCELLED" });
 
-  // Simulation with a fixed random sequence
-  let seed = 42;
-  const random = Math.random;
-  // Firestore also uses Math.random for ids, so only the simulator is seeded.
-  Math.random = () => (new Error().stack?.includes("simulate-match") ? (seed = (seed * 16807) % 2147483647) / 2147483647 : random());
-  try {
-    await trk("/simulate", "m2");
-    await step("tracker", "POST", `${T}/matches/simulate-all`);
-  } finally {
-    Math.random = random;
+  // Real tournaments cannot be simulated; finish the remaining matches for later steps.
+  await step("tracker", "POST", `${T}/matches/simulate-all`, {}, undefined, false);
+  for (const mid of ["m1", "m2", "m3"]) {
+    await ref.collection("matches").doc(mid).update({
+      status: "COMPLETED", scoreA: 2, scoreB: 0, currentSet: 2,
+      setScores: [{ a: 25, b: 20 }, { a: 25, b: 20 }],
+      winnerTeamId: mid === "m2" ? "tc" : "ta", playSeq: 1,
+    });
   }
   await snap("simulated");
 

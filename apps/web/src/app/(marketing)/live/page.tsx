@@ -10,7 +10,7 @@ export default async function LiveIndexRedirect() {
 
   const rows = snap.docs
     .map((d) => ({ id: d.id, ...(d.data() as any) }))
-    .filter((t) => t.publicLiveEnabled !== false)
+    .filter((t) => t.publicLiveEnabled !== false && t.practice !== true)
     .sort((a, b) => {
       const ta = a.createdAt?.toMillis?.() ?? 0;
       const tb = b.createdAt?.toMillis?.() ?? 0;

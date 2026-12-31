@@ -8,6 +8,8 @@ import { engineRefOf, generateDoubleEliminationBracket, listAllBracketMatches, p
 import { defaultVolleyballTrackerConfig, volleyballContainer } from "../packages/shared/src/sport-containers/volleyball";
 import { buildArchive, buildBackup, reviewArchive, type ArchiveOptions, type ArchiveSource } from "../apps/web/src/lib/archive/build";
 import { ageOn, isBlockedProfileField } from "../apps/web/src/lib/archive/privacy";
+import { isPracticeTournament } from "../packages/shared/src/practice";
+import { buildTournamentPlayer } from "../apps/web/src/lib/tournament-player-profile";
 import { splitChunks } from "../apps/web/src/lib/archive/storage";
 import { ROOT, rel, walk } from "./route-inventory";
 
@@ -139,6 +141,20 @@ describe("archive builder", () => {
     for (const f of ["strongestPosition", "priorExperience", "playFrequency", "isCaptain"]) expect(isBlockedProfileField(f, f), f).toBe(false);
     expect(ageOn("2000-07-25", "2026-07-25T13:00:00Z", "America/Chicago")).toBe(26);
     expect(ageOn("02/31/2000", "2026-07-25T13:00:00Z", "UTC")).toBeNull();
+    expect(isPracticeTournament({ practice: true })).toBe(true);
+    expect(isPracticeTournament({ practice: false })).toBe(false);
+    const built = buildTournamentPlayer(
+      { firstName: "Ada", dateOfBirth: "01/15/1995", playerPhotoUrl: "javascript:alert(1)" },
+      {
+        nameFieldIds: ["firstName"],
+        portraitFieldId: "playerPhotoUrl",
+        fields: [{ id: "dateOfBirth", label: "Date of birth", visibility: "private" }],
+      }
+    );
+    expect(built.portraitUrl).toBeNull();
+    expect(built.publicAge).toBeGreaterThan(20);
+    expect(built.publicProfile).toEqual([]);
+    expect(built.privateProfile[0]?.id).toBe("dateOfBirth");
   });
 });
 

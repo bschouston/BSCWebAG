@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { use, useEffect, useMemo, useState } from "react";
-import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
+import { collection, doc, onSnapshot, orderBy, query } from "firebase/firestore";
 import {
   Button,
   Card,
@@ -97,6 +97,7 @@ export default function TournamentPage({
   const [savingPasscode, setSavingPasscode] = useState(false);
   const [passcodeNotice, setPasscodeNotice] = useState<string | null>(null);
   const [passcodeError, setPasscodeError] = useState<string | null>(null);
+  const [practice, setPractice] = useState(false);
 
   useEffect(() => {
     if (loading) return;
@@ -157,6 +158,9 @@ export default function TournamentPage({
   // Realtime matches + teams so scores update live while games are tracked.
   useEffect(() => {
     if (!user) return;
+    const unsubTournament = onSnapshot(doc(db, "tournaments", tournamentId), (snap) => {
+      setPractice(snap.data()?.practice === true);
+    });
     const unsubMatches = onSnapshot(
       query(collection(db, "tournaments", tournamentId, "matches"), orderBy("scheduledAt", "asc")),
       (snap) => {
@@ -177,6 +181,7 @@ export default function TournamentPage({
       setTeamNames(map);
     });
     return () => {
+      unsubTournament();
       unsubMatches();
       unsubTeams();
     };
@@ -266,7 +271,7 @@ export default function TournamentPage({
               Pick a match, then choose which team you&apos;re tracking.
             </p>
           </div>
-          {isTrackerAdmin ? (
+          {isTrackerAdmin && practice ? (
             <Button
               type="button"
               variant="outline"
@@ -418,7 +423,7 @@ export default function TournamentPage({
                             ) : null}
                           </div>
                         )}
-                        {isTrackerAdmin ? (
+                        {isTrackerAdmin && practice ? (
                           <Button
                             type="button"
                             size="sm"

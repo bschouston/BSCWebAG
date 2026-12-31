@@ -56,6 +56,7 @@ type TournamentMeta = {
   status: string;
   eventId?: string | null;
   engine: unknown;
+  practice?: boolean;
 };
 
 export function TournamentHubHeader({ tournamentId, frozen = false }: { tournamentId: string; frozen?: boolean }) {
@@ -102,6 +103,7 @@ export function TournamentHubHeader({ tournamentId, frozen = false }: { tourname
             status: data.tournament.status,
             eventId: data.tournament.eventId ?? null,
             engine: data.tournament.engine ?? null,
+            practice: data.tournament.practice === true,
           });
         }
       } catch {
@@ -115,7 +117,10 @@ export function TournamentHubHeader({ tournamentId, frozen = false }: { tourname
 
   const transition = tournament ? ACTIONS[tournament.status] : undefined;
   const canSeal =
-    profile?.role === "SUPER_ADMIN" && (tournament?.status === "COMPLETED" || tournament?.status === "ARCHIVED");
+    profile?.role === "SUPER_ADMIN" &&
+    !tournament?.practice &&
+    (tournament?.status === "COMPLETED" || tournament?.status === "ARCHIVED");
+  const practice = tournament?.practice === true;
 
   const setStatus = async () => {
     if (!transition) return;
@@ -196,10 +201,15 @@ export function TournamentHubHeader({ tournamentId, frozen = false }: { tourname
               {tournament.status}
             </Badge>
           ) : null}
+          {practice ? <Badge variant="outline">Practice</Badge> : null}
         </div>
         {error ? <p className="text-sm text-destructive mt-1">{error}</p> : null}
         {frozen ? (
           <p className="text-sm text-muted-foreground mt-1">Frozen for archiving. Changes are paused until sealing finishes or is cancelled.</p>
+        ) : practice ? (
+          <p className="text-sm text-muted-foreground mt-1">
+            Practice tournament. It stays hidden from the public live page, Fantasy, and archives.
+          </p>
         ) : tournament && NOTICES[tournament.status] ? (
           <p className="text-sm text-muted-foreground mt-1">{NOTICES[tournament.status]}</p>
         ) : null}
@@ -235,7 +245,15 @@ export function TournamentHubHeader({ tournamentId, frozen = false }: { tourname
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{transition?.title}</DialogTitle>
-            <DialogDescription>{transition?.body}</DialogDescription>
+            <DialogDescription>
+              {practice && transition?.action === "activate"
+                ? "Tracker tablets can score this practice tournament. It stays hidden from the public live page and Fantasy."
+                : practice && transition?.action === "reopen"
+                  ? "Tablets can score this practice tournament again. It stays hidden from the public live page and Fantasy."
+                  : practice && transition?.action === "complete"
+                    ? "Tablets stop scoring. This practice tournament stays hidden and cannot be archived."
+                    : transition?.body}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setArchiveOpen(false)}>

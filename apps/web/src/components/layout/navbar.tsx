@@ -17,7 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { livePageTitle, registrationNavTitle } from "@/lib/live-page-title";
+import { registrationNavTitle } from "@/lib/live-page-title";
 
 type NavLink = { title: string; href: string };
 
@@ -41,23 +41,18 @@ export function Navbar() {
       if (!db) return;
 
       try {
-        const tournamentsSnap = await getDocs(
-          query(collection(db, "tournaments"), where("status", "==", "ACTIVE"))
-        );
-        const tournaments = tournamentsSnap.docs
-          .map((docSnap) => {
-            const data = docSnap.data();
-            if (data.publicLiveEnabled === false) return null;
-            return {
-              title: livePageTitle(
-                String(data.name ?? "Tournament"),
-                String(data.statTrackerId ?? "")
-              ),
-              href: `/tournament/${docSnap.id}`,
-              createdAt: data.createdAt?.toMillis?.() ?? 0,
-            };
-          })
-          .filter((t): t is NavLink & { createdAt: number } => t !== null)
+        const res = await fetch("/api/tournaments");
+        const data = res.ok ? await res.json() : { tournaments: [] };
+        const tournaments = ((data.tournaments ?? []) as Array<{
+          id: string;
+          name?: string;
+          createdAt?: string | null;
+        }>)
+          .map((t) => ({
+            title: String(t.name ?? "Tournament"),
+            href: `/tournament/${t.id}`,
+            createdAt: t.createdAt ? Date.parse(t.createdAt) : 0,
+          }))
           .sort((a, b) => b.createdAt - a.createdAt)
           .map(({ title, href }) => ({ title, href }));
         setTournamentLinks(tournaments);

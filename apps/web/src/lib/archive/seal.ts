@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { FieldValue, type DocumentData, type Firestore } from "firebase-admin/firestore";
+import { isPracticeTournament, PRACTICE_ARCHIVE_MESSAGE } from "@bsc/shared";
 import { canSealTournament } from "@bsc/shared/tournament-guard";
 import {
   ARCHIVE_COLLECTION,
@@ -74,6 +75,7 @@ export async function getSealStatus(db: Firestore, id: string): Promise<SealStat
       sealAttempted: doc.sealAttempted === true,
     };
   }
+  if (isPracticeTournament(t.data())) return { state: "unavailable", message: PRACTICE_ARCHIVE_MESSAGE };
   if (!canSealTournament(t.data()!)) return { state: "unavailable", message: "Mark this tournament completed before sealing it." };
   try {
     return { state: "review", review: reviewArchive((await loadArchiveSource(db, id))!) };
@@ -131,6 +133,7 @@ export async function freezeArchive(db: Firestore, id: string, opts: ArchiveOpti
     const [t, a] = await Promise.all([tx.get(tRef(db, id)), tx.get(ref)]);
     if (!t.exists) throw new ArchiveError("Tournament not found", 404);
     if (a.exists) throw new ArchiveError("Archiving has already started for this tournament.");
+    if (isPracticeTournament(t.data())) throw new ArchiveError(PRACTICE_ARCHIVE_MESSAGE);
     if (!canSealTournament(t.data()!)) throw new ArchiveError("Mark this tournament completed before sealing it.");
     tx.update(t.ref, { archiveFreeze: { attemptId, frozenAt } });
     tx.create(ref, { state: "frozen", attemptId, frozenAt, frozenBy: actorFields(actor), lease: held, version: null, isPublic: false });

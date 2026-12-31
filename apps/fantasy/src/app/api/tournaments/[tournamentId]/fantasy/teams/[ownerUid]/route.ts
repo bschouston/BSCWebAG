@@ -8,6 +8,7 @@ import {
 } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyAdmin } from "@/lib/server-auth";
+import { refusePracticeTournament } from "@/lib/practice";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,8 @@ export async function PATCH(
   const auth = await requireFantasyAdmin(req);
   if (auth.error) return auth.error;
   const { tournamentId, ownerUid } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
   if (readOnly) return readOnly;
   const adminDb = getAdminDb();
@@ -99,6 +102,8 @@ export async function DELETE(
   const auth = await requireFantasyAdmin(req);
   if (auth.error) return auth.error;
   const { tournamentId, ownerUid } = await params;
+  const hidden = await refusePracticeTournament(tournamentId);
+  if (hidden) return hidden;
   const readOnly = await guardTournamentWrite(getAdminDb(), tournamentId, "fantasy");
   if (readOnly) return readOnly;
   const teamRef = getAdminDb()

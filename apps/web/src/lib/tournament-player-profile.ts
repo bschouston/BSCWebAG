@@ -24,7 +24,64 @@ export type BuiltTournamentPlayer = {
   portraitUrl: string | null;
   publicProfile: PlayerProfileLine[];
   privateProfile: PlayerProfileLine[];
+  /** Shown on the public roster when the birth date was copied as private. */
+  publicAge: number | null;
 };
+
+const BIRTH_DATE = /(birth|\bdob\b|d\.o\.b)/i;
+
+export function isBirthDateField(id: string, label: string): boolean {
+  return BIRTH_DATE.test(id.replace(/[_-]+/g, " ")) || BIRTH_DATE.test(label);
+}
+
+function birthDateText(value: unknown): string | null {
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (value && typeof value === "object" && typeof (value as { toDate?: unknown }).toDate === "function") {
+    try {
+      const date = (value as { toDate: () => Date }).toDate();
+      if (date instanceof Date && !Number.isNaN(date.getTime())) {
+        const y = date.getUTCFullYear();
+        const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+        const d = String(date.getUTCDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function ageFromBirthDate(value: unknown): number | null {
+  const dob = birthDateText(value);
+  if (!dob) return null;
+  const raw = dob.trim();
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  const us = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+  if (us) {
+    month = Number(us[1]);
+    day = Number(us[2]);
+    year = Number(us[3]);
+  } else if (iso) {
+    year = Number(iso[1]);
+    month = Number(iso[2]);
+    day = Number(iso[3]);
+  } else {
+    return null;
+  }
+  const birth = new Date(year, month - 1, day);
+  if (birth.getFullYear() !== year || birth.getMonth() !== month - 1 || birth.getDate() !== day) return null;
+  const now = new Date();
+  let age = now.getFullYear() - birth.getFullYear();
+  const hadBirthday =
+    now.getMonth() > birth.getMonth() ||
+    (now.getMonth() === birth.getMonth() && now.getDate() >= birth.getDate());
+  if (!hadBirthday) age -= 1;
+  return age >= 0 && age <= 120 ? age : null;
+}
 
 type FormFieldRef = { id: string; label: string };
 
@@ -146,7 +203,8 @@ export function playerProfileConfigFromInput(
 function rawPortraitValue(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  return trimmed || null;
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  return trimmed;
 }
 
 export function buildTournamentPlayer(
@@ -162,12 +220,19 @@ export function buildTournamentPlayer(
     : null;
   const publicProfile: PlayerProfileLine[] = [];
   const privateProfile: PlayerProfileLine[] = [];
+  let publicAge: number | null = null;
   for (const field of config.fields) {
     const value = formatRegistrationValue(registration[field.id]);
     if (!value) continue;
     const line = { id: field.id, label: field.label, value };
-    if (field.visibility === "private") privateProfile.push(line);
-    else publicProfile.push(line);
+    if (field.visibility === "private") {
+      privateProfile.push(line);
+      if (publicAge == null && isBirthDateField(field.id, field.label)) {
+        publicAge = ageFromBirthDate(registration[field.id]);
+      }
+    } else {
+      publicProfile.push(line);
+    }
   }
-  return { displayName, portraitUrl, publicProfile, privateProfile };
+  return { displayName, portraitUrl, publicProfile, privateProfile, publicAge };
 }

@@ -4,7 +4,7 @@ import { ArchiveViewer } from "@/components/archive/archive-viewer";
 import { getPublicArchive } from "@/lib/archive/seal";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { TournamentTabs } from "@/components/tournament/tournament-tabs";
-import { MISSING_STAT_TRACKER_MESSAGE } from "@bsc/shared";
+import { isPracticeTournament, MISSING_STAT_TRACKER_MESSAGE } from "@bsc/shared";
 import { livePageTitle } from "@/lib/live-page-title";
 import { normalizePublicDefaultTab, normalizePublicTabs } from "@/lib/public-tournament-tabs";
 
@@ -35,7 +35,7 @@ export default async function PublicTournamentPage({
     );
   }
   const liveEnabled = t.publicLiveEnabled !== false;
-  if (t.status !== "ACTIVE" || !liveEnabled) notFound();
+  if (t.status !== "ACTIVE" || !liveEnabled || isPracticeTournament(t)) notFound();
 
   const statTrackerId = String(t.statTrackerId ?? "");
   const name = livePageTitle(String(t.name ?? "Tournament"), statTrackerId);

@@ -237,6 +237,7 @@ service cloud.firestore {
     function tournamentIsLive(tournamentId) {
       let t = get(/databases/$(database)/documents/tournaments/$(tournamentId)).data;
       return t.status == "ACTIVE" &&
+        (!("practice" in t) || t.practice != true) &&
         (!("publicLiveEnabled" in t) || t.publicLiveEnabled != false);
     }
 
@@ -247,14 +248,18 @@ service cloud.firestore {
         (isTrackerDevice() &&
           get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == "ACTIVE") ||
         (isFantasyUser() &&
-          get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == "ACTIVE");
+          get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == "ACTIVE" &&
+          (!("practice" in get(/databases/$(database)/documents/tournaments/$(tournamentId)).data) ||
+            get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.practice != true));
     }
 
     match /tournaments/{tournamentId} {
       allow read: if isAdmin() ||
         (isTrackerDevice() && resource.data.status == "ACTIVE") ||
-        (isFantasyUser() && resource.data.status == "ACTIVE") ||
+        (isFantasyUser() && resource.data.status == "ACTIVE" &&
+          (!("practice" in resource.data) || resource.data.practice != true)) ||
         (resource.data.status == "ACTIVE" &&
+          (!("practice" in resource.data) || resource.data.practice != true) &&
           (!("publicLiveEnabled" in resource.data) || resource.data.publicLiveEnabled != false));
       allow write: if false;
 
