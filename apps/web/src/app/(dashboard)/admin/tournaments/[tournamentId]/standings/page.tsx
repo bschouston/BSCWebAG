@@ -9,6 +9,7 @@ import {
   requireEngine,
   type EngineMatch,
   type ScoringEngine,
+  type TrackerConfig,
   type StandingsConfig,
   type StandingsCriterionId,
   type StandingsPoints,
@@ -56,6 +57,7 @@ export default function StandingsConfigPage({
   const [error, setError] = useState<string | null>(null);
 
   const [engine, setEngine] = useState<ScoringEngine | null>(null);
+  const [trackerConfig, setTrackerConfig] = useState<TrackerConfig | null>(null);
   const [points, setPoints] = useState<StandingsPoints>({});
   const [sortCriteria, setSortCriteria] = useState<StandingsCriterionId[]>([]);
   const [manualOrder, setManualOrder] = useState<string[] | null>(null);
@@ -90,6 +92,7 @@ export default function StandingsConfigPage({
 
       const found = requireEngine(tData?.tournament?.engine);
       setEngine(found);
+      setTrackerConfig((statsData.trackerConfig as TrackerConfig | undefined) ?? null);
       const cfg = found.standings.resolveConfig(tData?.tournament?.standingsConfig);
       setPoints({ ...cfg.points });
       setSortCriteria([...cfg.sortCriteria]);
@@ -251,7 +254,7 @@ export default function StandingsConfigPage({
             <div>
               <CardTitle>Tournament points</CardTitle>
               <CardDescription>
-                {engine?.standings.pointsHelp} Save to apply the scheme to public standings
+                {engine?.standingsView(trackerConfig).pointsHelp} Save to apply the scheme to public standings
                 (preview below updates as you edit).
               </CardDescription>
             </div>
@@ -270,7 +273,7 @@ export default function StandingsConfigPage({
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {(engine?.standings.pointFields ?? []).map(({ key, label }) => (
+              {(engine?.standingsView(trackerConfig).pointFields ?? []).map(({ key, label }) => (
                 <div key={key} className="space-y-1">
                   <Label htmlFor={`pts-${key}`}>{label}</Label>
                   <Input
@@ -423,7 +426,7 @@ export default function StandingsConfigPage({
                     ) : null}
                     <th className="px-3 py-2 font-medium">#</th>
                     <th className="px-3 py-2 font-medium">Team</th>
-                    {engine?.standings.columns.map((c) => (
+                    {engine?.standingsView(trackerConfig).columns.map((c) => (
                       <th key={c.key} className="px-3 py-2 font-medium text-center" title={c.hint}>
                         {c.label}
                       </th>
@@ -463,7 +466,7 @@ export default function StandingsConfigPage({
                       ) : null}
                       <td className="px-3 py-2 tabular-nums text-muted-foreground">{index + 1}</td>
                       <td className="px-3 py-2 font-medium">{row.name}</td>
-                      {engine?.standings.columns.map((c) => (
+                      {engine?.standingsView(trackerConfig).columns.map((c) => (
                         <td key={c.key} className={cn("px-3 py-2 text-center tabular-nums", c.emphasis && "font-semibold")}>
                           {formatStandingsValue(c, row.values[c.key])}
                         </td>

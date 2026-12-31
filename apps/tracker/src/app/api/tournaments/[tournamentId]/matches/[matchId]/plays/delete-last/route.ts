@@ -2,7 +2,7 @@ import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnly
 import { checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import { TeamKeySchema, categoryCountsTowardPoints } from "@bsc/shared";
+import { TeamKeySchema, categoryCountsTowardPoints, frozenSetRulesPatch } from "@bsc/shared";
 import { getAdminDb } from "../../../../../../../../lib/firebase/admin";
 import { requireTracker } from "../../../../../../../../lib/server-auth";
 import { logTrackerMatchAction } from "../../../../../../../../lib/tracker-audit";
@@ -96,7 +96,7 @@ export async function POST(
       const setScores = engine.periods(change ? change.next : match);
 
       t.update(playDoc.ref, { deleted: true, deletedBy: user.uid, deletedAt: now });
-      t.update(matchRef, { ...(change ? change.updates : {}), lastPlayAt: now });
+      t.update(matchRef, { ...(change ? change.updates : {}), ...frozenSetRulesPatch(match, ctx.config), lastPlayAt: now });
       if (change) writeTeamTotalsChange(t, tournamentRef, engine, match, change.next);
 
       for (const entry of play.entries ?? []) {

@@ -19,6 +19,7 @@ import {
   type PlayoffBracketStructure,
   type PlayoffSeed,
   type StandingsScope,
+  type TrackerConfig,
   type TrackerStat,
 } from "@bsc/shared";
 import { db } from "@/lib/firebase/client";
@@ -107,6 +108,7 @@ export function TournamentTabs({
   >([]);
   const [pointsColumnColor, setPointsColumnColor] = useState<string | undefined>(undefined);
   const [configStats, setConfigStats] = useState<TrackerStat[]>([]);
+  const [trackerConfig, setTrackerConfig] = useState<TrackerConfig | null>(null);
   const [sport, setSport] = useState<string>("");
   const [statTrackerId, setStatTrackerId] = useState("");
   const [engineRef, setEngineRef] = useState<unknown>(null);
@@ -146,6 +148,7 @@ export function TournamentTabs({
       const data = snap.data() as any;
       if (!snap.exists() || !data?.stats || !Array.isArray(data.stats)) {
         setConfigStats([]);
+        setTrackerConfig(null);
         setLeaderboardColumns([]);
         setPointsColumnColor(undefined);
         return;
@@ -156,7 +159,9 @@ export function TournamentTabs({
         colors: data.colors,
         layout: data.layout,
         setRules: data.setRules,
+        phaseSetRules: data.phaseSetRules,
       } as any);
+      setTrackerConfig(config);
       setConfigStats(config.stats);
       setLeaderboardColumns(trackerConfigLeaderboardColumns(config));
       setPointsColumnColor(colorForStatCategory(config.colors, "positive_points"));
@@ -455,7 +460,7 @@ export function TournamentTabs({
                     {showDivisionScopes && standingsScopeKey === "all" ? (
                       <th className="px-4 py-4 font-semibold">Division</th>
                     ) : null}
-                    {scoring.engine.standings.publicColumns.map((c) => (
+                    {scoring.engine.standingsView(trackerConfig).publicColumns.map((c) => (
                       <th key={c.key} className="px-4 py-4 font-semibold text-center" title={c.hint}>
                         {c.label}
                       </th>
@@ -484,7 +489,7 @@ export function TournamentTabs({
                         {showDivisionScopes && standingsScopeKey === "all" ? (
                           <td className="px-4 py-4 text-muted-foreground">{divName}</td>
                         ) : null}
-                        {scoring.engine.standings.publicColumns.map((c) => (
+                        {scoring.engine.standingsView(trackerConfig).publicColumns.map((c) => (
                           <td key={c.key} className={cn("px-4 py-4 text-center tabular-nums", c.emphasis && "font-bold")}>
                             {c.format(s)}
                           </td>

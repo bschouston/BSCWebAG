@@ -637,12 +637,14 @@ export default function SportSettingsPage({
                     &ldquo;End set?&rdquo; prompt.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <RuleInput label="Total sets" value={setRules.totalSets} onChange={(v) => setSetRules({ ...setRules, totalSets: v })} />
                   <RuleInput label="Sets to win" value={setRules.setsToWin} onChange={(v) => setSetRules({ ...setRules, setsToWin: v })} />
                   <RuleInput label="Points per set" value={setRules.pointsToWinSet} onChange={(v) => setSetRules({ ...setRules, pointsToWinSet: v })} />
                   <RuleInput label="Deciding set points" value={setRules.pointsToWinDecidingSet} onChange={(v) => setSetRules({ ...setRules, pointsToWinDecidingSet: v })} />
                   <RuleInput label="Win by" value={setRules.winBy} onChange={(v) => setSetRules({ ...setRules, winBy: v })} />
+                  <CapInput label="Point cap" value={setRules.pointCap} onChange={(v) => setSetRules({ ...setRules, pointCap: v })} />
+                  <CapInput label="Deciding point cap" value={setRules.decidingPointCap} onChange={(v) => setSetRules({ ...setRules, decidingPointCap: v })} />
                 </CardContent>
               </Card>
             )}
@@ -768,6 +770,32 @@ function RuleInput({
         min={1}
         value={value}
         onChange={(e) => onChange(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+      />
+    </div>
+  );
+}
+
+function CapInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number | null | undefined;
+  onChange: (v: number | null) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <Label className="text-xs">{label}</Label>
+      <Input
+        type="number"
+        min={1}
+        placeholder="None"
+        value={value ?? ""}
+        onChange={(e) => {
+          const raw = e.target.value.trim();
+          onChange(raw ? Math.max(1, Math.floor(Number(raw) || 1)) : null);
+        }}
       />
     </div>
   );

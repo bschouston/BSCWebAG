@@ -1,4 +1,5 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
+import { frozenSetRulesPatch } from "@bsc/shared";
 import { checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
@@ -66,10 +67,19 @@ export async function POST(
 
       const outcome = engine.applyAction(match, action, ctx.config);
       if (!outcome.ok) return { status: outcome.status, error: outcome.error };
-      if (!outcome.updates) return { status: 200 as const, match: outcome.result };
+      if (!outcome.updates) {
+        if (action === "start" && !match.setRules) {
+          t.update(matchRef, frozenSetRulesPatch({ ...match, status: "IN_PROGRESS" }, ctx.config));
+        }
+        return { status: 200 as const, match: outcome.result };
+      }
 
       t.update(matchRef, {
         ...outcome.updates,
+        ...frozenSetRulesPatch(
+          { ...match, ...outcome.updates, startedAt: action === "start" ? now : match.startedAt },
+          ctx.config
+        ),
         ...(action === "start" ? { startedAt: now } : {}),
         // Completing a match locks it; drop any lingering passcode unlock.
         ...(outcome.completed ? { completedAt: now, editUnlock: null } : {}),

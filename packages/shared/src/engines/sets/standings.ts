@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { readManualOrder, type StandingsConfig, type StandingsPoints } from "../../standings-config";
-import type { EngineMatch, EngineStandings, StandingsCriterion, StandingsRow } from "../types";
+import type { SetRules } from "../../tracker-config";
+import type { EngineMatch, EngineStandings, StandingsCriterion, StandingsRow, TeamTotals } from "../types";
 
 const CRITERION_IDS = ["winsLosses", "tournamentPoints", "headToHead", "setDifferential", "pointDifferential"] as const;
 
@@ -101,8 +102,6 @@ const headToHead: StandingsCriterion["compare"] = (a, b, { group, matches, point
 };
 
 const signed = (v: number) => `${v > 0 ? "+" : ""}${v}`;
-const HINT_2 = "Wins in 2 sets (e.g. 2–0)";
-const HINT_3 = "Wins in 3 sets (e.g. 2–1)";
 const plain = (key: string, label: string, hint?: string) => ({
   key,
   label,
@@ -110,69 +109,91 @@ const plain = (key: string, label: string, hint?: string) => ({
   format: (r: StandingsRow) => String(r.values[key]),
 });
 
-export const setsStandings: EngineStandings = {
-  pointsHelp: "Points awarded from completed matches (no ties). Win/loss in 2 sets is a 2–0 result; win/loss in 3 sets is 2–1.",
-  pointFields: [
-    { key: "winIn2Sets", label: "Win in 2 sets" },
-    { key: "winIn3Sets", label: "Win in 3 sets" },
-    { key: "lossIn3Sets", label: "Loss in 3 sets" },
-    { key: "lossIn2Sets", label: "Loss in 2 sets" },
-  ],
-  criteria: [
-    { id: "winsLosses", label: "Wins & Losses", compare: (a, b) => b.values.wins - a.values.wins || a.values.losses - b.values.losses },
-    { id: "tournamentPoints", label: "Tournament Points", compare: by("tournamentPoints") },
-    { id: "headToHead", label: "Head-to-Head", compare: headToHead },
-    { id: "setDifferential", label: "Set Differential", compare: by("setDifferential") },
-    { id: "pointDifferential", label: "Points Differential", compare: by("pointDifferential") },
-  ],
-  columns: [
-    { key: "wins", label: "W", description: "Wins" },
-    { key: "losses", label: "L", description: "Losses" },
-    { key: "winsIn2Sets", label: "W in 2", description: "Wins in 2 sets", hint: HINT_2 },
-    { key: "winsIn3Sets", label: "W in 3", description: "Wins in 3 sets", hint: HINT_3 },
-    { key: "tournamentPoints", label: "Tourney Pts", description: "Tournament points", emphasis: true },
-    { key: "setDifferential", label: "Sets +/-", description: "Set differential", signed: true },
-    { key: "pointDifferential", label: "Pts +/-", description: "Points differential", signed: true },
-  ],
-  publicColumns: [
-    plain("wins", "W"),
-    plain("losses", "L"),
-    plain("winsIn2Sets", "W in 2", HINT_2),
-    plain("winsIn3Sets", "W in 3", HINT_3),
-    { ...plain("tournamentPoints", "Tourney Pts"), emphasis: true },
-    { key: "sets", label: "Sets", format: (r) => `${r.values.setsWon}–${r.values.setsLost}` },
-    { key: "pointDifferential", label: "Pts +/-", format: (r) => signed(r.values.pointDifferential) },
-  ],
-  configSchema,
-  defaultConfig,
-  resolveConfig,
-  buildRow(team, t, matches, points) {
-    let winsIn2Sets = 0;
-    let winsIn3Sets = 0;
-    let tournamentPoints = 0;
-    for (const m of matches) {
-      tournamentPoints += matchPoints(m, team.id, points);
-      if (m.status === "COMPLETED" && m.winnerTeamId === team.id) {
-        if (loserSets(m) === 0) winsIn2Sets += 1;
-        else winsIn3Sets += 1;
-      }
+/** Labels follow the pool format: a sweep takes `setsToWin` sets, and a full match takes `totalSets`. */
+export function setsStandingsFor(rules?: SetRules | null): EngineStandings {
+  const setsToWin = rules?.setsToWin ?? 2;
+  const totalSets = rules?.totalSets ?? 3;
+  const sweepHint = `Wins in ${setsToWin} sets (e.g. ${setsToWin}–0)`;
+  const distanceHint = `Wins in ${totalSets} sets (e.g. ${setsToWin}–${Math.max(0, totalSets - setsToWin)})`;
+  return {
+    pointsHelp: `Points awarded from completed matches (no ties). Win/loss in ${setsToWin} sets is a ${setsToWin}–0 result; win/loss in ${totalSets} sets goes the distance.`,
+    pointFields: [
+      { key: "winIn2Sets", label: `Win in ${setsToWin} sets` },
+      { key: "winIn3Sets", label: `Win in ${totalSets} sets` },
+      { key: "lossIn3Sets", label: `Loss in ${totalSets} sets` },
+      { key: "lossIn2Sets", label: `Loss in ${setsToWin} sets` },
+    ],
+    criteria: [
+      { id: "winsLosses", label: "Wins & Losses", compare: (a, b) => b.values.wins - a.values.wins || a.values.losses - b.values.losses },
+      { id: "tournamentPoints", label: "Tournament Points", compare: by("tournamentPoints") },
+      { id: "headToHead", label: "Head-to-Head", compare: headToHead },
+      { id: "setDifferential", label: "Set Differential", compare: by("setDifferential") },
+      { id: "pointDifferential", label: "Points Differential", compare: by("pointDifferential") },
+    ],
+    columns: [
+      { key: "wins", label: "W", description: "Wins" },
+      { key: "losses", label: "L", description: "Losses" },
+      { key: "winsIn2Sets", label: `W in ${setsToWin}`, description: `Wins in ${setsToWin} sets`, hint: sweepHint },
+      { key: "winsIn3Sets", label: `W in ${totalSets}`, description: `Wins in ${totalSets} sets`, hint: distanceHint },
+      { key: "tournamentPoints", label: "Tourney Pts", description: "Tournament points", emphasis: true },
+      { key: "setDifferential", label: "Sets +/-", description: "Set differential", signed: true },
+      { key: "pointDifferential", label: "Pts +/-", description: "Points differential", signed: true },
+    ],
+    publicColumns: [
+      plain("wins", "W"),
+      plain("losses", "L"),
+      plain("winsIn2Sets", `W in ${setsToWin}`, sweepHint),
+      plain("winsIn3Sets", `W in ${totalSets}`, distanceHint),
+      { ...plain("tournamentPoints", "Tourney Pts"), emphasis: true },
+      { key: "sets", label: "Sets", format: (r) => `${r.values.setsWon}–${r.values.setsLost}` },
+      { key: "pointDifferential", label: "Pts +/-", format: (r) => signed(r.values.pointDifferential) },
+    ],
+    configSchema,
+    defaultConfig,
+    resolveConfig,
+    buildRow,
+  };
+}
+
+function buildRow(
+  team: { id: string; name: string },
+  t: TeamTotals,
+  matches: EngineMatch[],
+  points: StandingsPoints
+) {
+  let winsIn2Sets = 0;
+  let winsIn3Sets = 0;
+  let tournamentPoints = 0;
+  for (const m of matches) {
+    tournamentPoints += matchPoints(m, team.id, points);
+    if (m.status === "COMPLETED" && m.winnerTeamId === team.id) {
+      if (loserSets(m) === 0) winsIn2Sets += 1;
+      else winsIn3Sets += 1;
     }
-    return {
-      teamId: team.id,
-      name: team.name,
-      values: {
-        wins: t.wins,
-        losses: t.losses,
-        winsIn2Sets,
-        winsIn3Sets,
-        setsWon: t.setsWon,
-        setsLost: t.setsLost,
-        setDifferential: t.setsWon - t.setsLost,
-        pointsFor: t.pointsFor,
-        pointsAgainst: t.pointsAgainst,
-        pointDifferential: t.pointsFor - t.pointsAgainst,
-        tournamentPoints,
-      },
-    };
-  },
-};
+  }
+  return {
+    teamId: team.id,
+    name: team.name,
+    values: {
+      wins: t.wins,
+      losses: t.losses,
+      winsIn2Sets,
+      winsIn3Sets,
+      setsWon: t.setsWon,
+      setsLost: t.setsLost,
+      setDifferential: t.setsWon - t.setsLost,
+      pointsFor: t.pointsFor,
+      pointsAgainst: t.pointsAgainst,
+      pointDifferential: t.pointsFor - t.pointsAgainst,
+      tournamentPoints,
+    },
+  };
+}
+
+export const setsStandings: EngineStandings = setsStandingsFor({
+  totalSets: 3,
+  setsToWin: 2,
+  pointsToWinSet: 25,
+  pointsToWinDecidingSet: 15,
+  winBy: 2,
+});

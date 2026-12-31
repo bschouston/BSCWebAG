@@ -56,6 +56,9 @@ type MatchDoc = {
   setScores?: { a: number; b: number }[];
   winnerTeamId?: string | null;
   editUnlock?: EditUnlock | null;
+  phase?: string | null;
+  startedAt?: unknown;
+  setRules?: TrackerConfig["setRules"];
 };
 
 type PlayerRow = { id: string; displayName: string; number?: number | null };

@@ -3,7 +3,7 @@ import { checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRe
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
-import { TeamKeySchema } from "@bsc/shared";
+import { frozenSetRulesPatch, TeamKeySchema } from "@bsc/shared";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
 import { requireTracker } from "../../../../../../../lib/server-auth";
 import { logTrackerMatchAction } from "../../../../../../../lib/tracker-audit";
@@ -88,7 +88,7 @@ export async function POST(
         deleted: false,
       });
 
-      t.update(matchRef, { ...change.updates, lastPlayAt: now, playSeq: seq });
+      t.update(matchRef, { ...change.updates, ...frozenSetRulesPatch(match, ctx.config), lastPlayAt: now, playSeq: seq });
       writeTeamTotalsChange(t, tournamentRef, engine, match, change.next);
 
       return {

@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildStandings, engineForModule, engineForTracker, engineRefOf, findEngine, listSportContainers,
-  parseTrackerConfig, requireEngine, type EngineMatch,
+  parseTrackerConfig, requireEngine, setRulesForMatch, type EngineMatch,
 } from "../packages/shared/src/index";
+import { isSetComplete } from "../packages/shared/src/engines/sets";
 import { ROOT, rel, walk } from "./route-inventory";
 
 const sportModule = listSportContainers().find((m) => m.sport === "volleyball")!;
@@ -99,6 +100,41 @@ describe("team totals", () => {
     expect(engine.liveState(live, config)).toEqual({ periods: 3, periodTargetReached: true, periodDecidesMatch: true, completeBlock: null });
     expect(engine.liveState({ status: "IN_PROGRESS", setScores: [{ a: 0, b: 0 }] }, config).completeBlock).toMatch(/tied/);
     expect(engine.liveState({ status: "IN_PROGRESS", setScores: [{ a: 3, b: 0 }] }, config).completeBlock).toMatch(/needs 2 sets/);
+  });
+
+  it("ends a set at the point cap without the win-by margin", () => {
+    const rules = { ...config.setRules!, pointCap: 27, decidingPointCap: 17 };
+    expect(isSetComplete(27, 26, 1, rules)).toBe(true);
+    expect(isSetComplete(26, 25, 1, rules)).toBe(false);
+    expect(isSetComplete(17, 16, 3, rules)).toBe(true);
+    expect(engine.validateRules({ ...config, setRules: { ...config.setRules!, pointCap: 20 } })).toMatch(/point cap/);
+  });
+
+  it("freezes set rules on start and keeps them after later edits", () => {
+    const started = engine.applyAction({ status: "UPCOMING", phase: "POOL", setScores: [{ a: 0, b: 0 }] }, "start", config);
+    if (!started.ok) throw new Error(started.error);
+    expect(started.updates?.setRules).toEqual(config.setRules);
+    const later = {
+      ...config,
+      setRules: { ...config.setRules!, pointsToWinSet: 21 },
+      phaseSetRules: { playoff: { ...config.setRules!, totalSets: 5, setsToWin: 3 } },
+    };
+    expect(setRulesForMatch(later, { ...started.next, status: "IN_PROGRESS" }).pointsToWinSet).toBe(25);
+    expect(setRulesForMatch(later, { status: "UPCOMING", phase: "PLAYOFF" })).toMatchObject({ totalSets: 5, setsToWin: 3 });
+    expect(engine.liveState(
+      { status: "IN_PROGRESS", currentSet: 1, setScores: [{ a: 21, b: 19 }], setRules: started.next.setRules },
+      later
+    ).periodTargetReached).toBe(false);
+  });
+
+  it("labels standings from the pool format", () => {
+    const view = engine.standingsView({
+      ...config,
+      setRules: { ...config.setRules!, totalSets: 5, setsToWin: 3 },
+    });
+    expect(view.columns.find((c) => c.key === "winsIn2Sets")?.label).toBe("W in 3");
+    expect(view.columns.find((c) => c.key === "winsIn3Sets")?.label).toBe("W in 5");
+    expect(view.pointFields.find((f) => f.key === "winIn2Sets")?.label).toBe("Win in 3 sets");
   });
 });
 

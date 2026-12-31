@@ -33,6 +33,7 @@ export function tournamentTrackerSettingsDoc(config: TrackerConfig) {
     colors: config.colors,
     layout: config.layout,
     ...(config.setRules ? { setRules: config.setRules } : {}),
+    ...(config.phaseSetRules ? { phaseSetRules: config.phaseSetRules } : {}),
   };
 }
 const entryOf = (d: DocumentSnapshot) => ({ ...d.data(), id: d.id }) as SportTrackerRegistryEntry;

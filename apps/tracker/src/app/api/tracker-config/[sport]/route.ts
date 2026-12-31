@@ -67,6 +67,9 @@ export async function PUT(
       updatedBy: user.uid,
     };
     await configRef(sport).set(updates, { merge: true });
+    if (result.updates.phaseSetRules !== undefined) {
+      await configRef(sport).update({ phaseSetRules: result.updates.phaseSetRules });
+    }
 
     const { config } = await loadSettings(sport);
     return NextResponse.json({ config });

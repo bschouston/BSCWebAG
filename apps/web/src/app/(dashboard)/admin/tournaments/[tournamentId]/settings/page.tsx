@@ -69,6 +69,8 @@ export default function TournamentSettingsPage({
   const [gridColumns, setGridColumns] = useState<2 | 3>(3);
   const [playerLayout, setPlayerLayout] = useState<"grid" | "rows">("grid");
   const [setRules, setSetRules] = useState<SetRules | null>(null);
+  const [poolRules, setPoolRules] = useState<SetRules | null>(null);
+  const [playoffRules, setPlayoffRules] = useState<SetRules | null>(null);
 
   const applyConfig = (config: TrackerConfig) => {
     setStats(
@@ -99,6 +101,8 @@ export default function TournamentSettingsPage({
     setGridColumns(config.layout.playerGridColumns);
     setPlayerLayout(config.layout.playerLayout ?? "grid");
     setSetRules(config.setRules ?? null);
+    setPoolRules(config.phaseSetRules?.pool ?? null);
+    setPlayoffRules(config.phaseSetRules?.playoff ?? null);
   };
 
   const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
@@ -188,6 +192,7 @@ export default function TournamentSettingsPage({
       colors,
       layout: { playerGridColumns: gridColumns, playerLayout },
       setRules,
+      phaseSetRules: { pool: poolRules, playoff: playoffRules },
     };
   };
 
@@ -255,8 +260,9 @@ export default function TournamentSettingsPage({
       )}
       {locked && editable && (
         <p className="text-sm text-[#1a3556] dark:text-[#ffd700]">
-          {lockReason ?? "Play has started."} Stats, weights, and set rules are locked. Colors and
-          layout can still be saved. An admin override needs a preview and is written to the audit log.
+          {lockReason ?? "Play has started."} Stats and weights are locked. Set rules, colors, and
+          layout can still be saved. Matches that have already started keep the set rules they began
+          with. An admin override needs a preview and is written to the audit log.
         </p>
       )}
       {preview && (
@@ -519,44 +525,165 @@ export default function TournamentSettingsPage({
           </Card>
 
           {setRules && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Set rules</CardTitle>
-                <CardDescription>
-                  These rules apply to matches in this tournament.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                {(
-                  [
-                    ["Total sets", "totalSets"],
-                    ["Sets to win", "setsToWin"],
-                    ["Points per set", "pointsToWinSet"],
-                    ["Deciding set points", "pointsToWinDecidingSet"],
-                    ["Win by", "winBy"],
-                  ] as const
-                ).map(([label, key]) => (
-                  <div key={key} className="space-y-1">
-                    <Label className="text-xs">{label}</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      disabled={!statsEditable}
-                      value={setRules[key]}
-                      onChange={(e) =>
-                        setSetRules({
-                          ...setRules,
-                          [key]: Math.max(1, Math.floor(Number(e.target.value) || 1)),
-                        })
-                      }
-                    />
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+            <>
+              <SetRulesCard
+                title="Set rules"
+                description="Default rules for this tournament. Changes apply to matches that have not started."
+                rules={setRules}
+                editable={editable}
+                onChange={setSetRules}
+              />
+              <PhaseRulesCard
+                title="Pool play rules"
+                description="Optional override for pool matches that have not started."
+                fallback={setRules}
+                rules={poolRules}
+                editable={editable}
+                onChange={setPoolRules}
+              />
+              <PhaseRulesCard
+                title="Playoff rules"
+                description="Optional override for playoff matches that have not started."
+                fallback={setRules}
+                rules={playoffRules}
+                editable={editable}
+                onChange={setPlayoffRules}
+              />
+            </>
           )}
         </>
       )}
     </div>
+  );
+}
+
+const SET_RULE_FIELDS = [
+  ["Total sets", "totalSets"],
+  ["Sets to win", "setsToWin"],
+  ["Points per set", "pointsToWinSet"],
+  ["Deciding set points", "pointsToWinDecidingSet"],
+  ["Win by", "winBy"],
+] as const;
+
+function capFromInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return Math.max(1, Math.floor(Number(trimmed) || 1));
+}
+
+function SetRulesFields({
+  rules,
+  editable,
+  onChange,
+}: {
+  rules: SetRules;
+  editable: boolean;
+  onChange: (rules: SetRules) => void;
+}) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {SET_RULE_FIELDS.map(([label, key]) => (
+        <div key={key} className="space-y-1">
+          <Label className="text-xs text-[#1a3556] dark:text-white">{label}</Label>
+          <Input
+            type="number"
+            min={1}
+            disabled={!editable}
+            value={rules[key]}
+            onChange={(e) =>
+              onChange({
+                ...rules,
+                [key]: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+              })
+            }
+          />
+        </div>
+      ))}
+      <div className="space-y-1">
+        <Label className="text-xs text-[#1a3556] dark:text-white">Point cap</Label>
+        <Input
+          type="number"
+          min={1}
+          disabled={!editable}
+          placeholder="None"
+          value={rules.pointCap ?? ""}
+          onChange={(e) => onChange({ ...rules, pointCap: capFromInput(e.target.value) })}
+        />
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs text-[#1a3556] dark:text-white">Deciding point cap</Label>
+        <Input
+          type="number"
+          min={1}
+          disabled={!editable}
+          placeholder="None"
+          value={rules.decidingPointCap ?? ""}
+          onChange={(e) => onChange({ ...rules, decidingPointCap: capFromInput(e.target.value) })}
+        />
+      </div>
+    </div>
+  );
+}
+
+function SetRulesCard({
+  title,
+  description,
+  rules,
+  editable,
+  onChange,
+}: {
+  title: string;
+  description: string;
+  rules: SetRules;
+  editable: boolean;
+  onChange: (rules: SetRules) => void;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <SetRulesFields rules={rules} editable={editable} onChange={onChange} />
+      </CardContent>
+    </Card>
+  );
+}
+
+function PhaseRulesCard({
+  title,
+  description,
+  fallback,
+  rules,
+  editable,
+  onChange,
+}: {
+  title: string;
+  description: string;
+  fallback: SetRules;
+  rules: SetRules | null;
+  editable: boolean;
+  onChange: (rules: SetRules | null) => void;
+}) {
+  const custom = rules != null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <label className="flex items-center gap-2 text-sm text-[#1a3556] dark:text-white">
+          <Checkbox
+            checked={custom}
+            disabled={!editable}
+            onCheckedChange={(checked) => onChange(checked === true ? { ...fallback } : null)}
+          />
+          Use different rules for this phase
+        </label>
+        {custom && rules && <SetRulesFields rules={rules} editable={editable} onChange={onChange} />}
+      </CardContent>
+    </Card>
   );
 }

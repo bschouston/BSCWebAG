@@ -1,8 +1,8 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { computeLeaderboardValue, type SetRules, type TrackerConfig, type TrackerStat } from "../tracker-config";
+import { computeLeaderboardValue, type TrackerConfig, type TrackerStat } from "../tracker-config";
 
 export const SETTINGS_LOCKED_MESSAGE =
-  "Stats, weights, and set rules are locked because this tournament has started. Colors and layout can still be saved. An admin can override the lock after reviewing the preview.";
+  "Stats and weights are locked because this tournament has started. Set rules, colors, and layout can still be saved. Started matches keep the set rules they began with. An admin can override the lock after reviewing the preview.";
 
 export type SettingsLockState = {
   locked: boolean;
@@ -33,7 +33,6 @@ function statSignature(stat: TrackerStat) {
 }
 
 export function lockedSettingsChanged(current: TrackerConfig, next: TrackerConfig): boolean {
-  if (JSON.stringify(current.setRules ?? null) !== JSON.stringify(next.setRules ?? null)) return true;
   const before = [...current.stats].sort((a, b) => a.key.localeCompare(b.key)).map(statSignature);
   const after = [...next.stats].sort((a, b) => a.key.localeCompare(b.key)).map(statSignature);
   return JSON.stringify(before) !== JSON.stringify(after);
@@ -90,21 +89,6 @@ function describeStatChanges(current: TrackerStat[], next: TrackerStat[]): strin
   return lines;
 }
 
-function describeSetRuleChanges(current?: SetRules, next?: SetRules): string[] {
-  if (!current && !next) return [];
-  if (!current || !next) return ["Set rules changed"];
-  const labels: Record<keyof SetRules, string> = {
-    totalSets: "Total sets",
-    setsToWin: "Sets to win",
-    pointsToWinSet: "Points per set",
-    pointsToWinDecidingSet: "Deciding set points",
-    winBy: "Win by",
-  };
-  return (Object.keys(labels) as (keyof SetRules)[])
-    .filter((key) => current[key] !== next[key])
-    .map((key) => `${labels[key]} ${current[key]} → ${next[key]}`);
-}
-
 export async function previewSettingsOverride(
   db: Firestore,
   tournamentId: string,
@@ -137,7 +121,7 @@ export async function previewSettingsOverride(
     locked: lock.locked,
     reason: lock.reason,
     statChanges: describeStatChanges(current.stats, next.stats),
-    setRuleChanges: describeSetRuleChanges(current.setRules, next.setRules),
+    setRuleChanges: [],
     fantasyChanges,
   };
 }

@@ -26,6 +26,7 @@ function nextConfig(current: TrackerConfig, updates: Record<string, unknown>): T
     ...(updates.colors ? { colors: updates.colors as TrackerConfig["colors"] } : {}),
     ...(updates.layout ? { layout: updates.layout as TrackerConfig["layout"] } : {}),
     ...(updates.setRules ? { setRules: updates.setRules as TrackerConfig["setRules"] } : {}),
+    ...(updates.phaseSetRules ? { phaseSetRules: updates.phaseSetRules as TrackerConfig["phaseSetRules"] } : {}),
   };
 }
 
@@ -93,7 +94,8 @@ export async function PUT(
       );
     }
 
-    await tournamentTrackerSettingsRef(adminDb, tournamentId).set(
+    const settingsRef = tournamentTrackerSettingsRef(adminDb, tournamentId);
+    await settingsRef.set(
       {
         ...result.updates,
         updatedAt: Timestamp.now().toDate().toISOString(),
@@ -101,6 +103,10 @@ export async function PUT(
       },
       { merge: true }
     );
+    // Merge keeps nested map keys, so replace phase overrides as a whole.
+    if (result.updates.phaseSetRules !== undefined) {
+      await settingsRef.update({ phaseSetRules: result.updates.phaseSetRules });
+    }
 
     if (lockedChange && override) {
       const preview = await previewSettingsOverride(adminDb, tournamentId, current, proposed, lock);

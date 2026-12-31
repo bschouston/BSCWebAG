@@ -312,7 +312,7 @@ export function buildArchive(src: ArchiveSource, opts: ArchiveOptions, now = new
   for (const m of matches) m.stage = resolved.stageByMatch.get(m.id) ?? m.stage;
 
   const engine = requireEngine(src.tournament.engine);
-  const rules = engine.standings;
+  const rules = engine.standingsView(src.trackerConfig);
   const standingsColumns: ArchiveColumn[] = rules.columns.map(({ hint: _hint, ...c }) => c);
   const st = standingsFor(src);
   const tables = [table("all", "Overall", st.overall, standingsColumns)];

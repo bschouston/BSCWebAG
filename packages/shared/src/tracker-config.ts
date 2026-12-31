@@ -76,8 +76,18 @@ export const SetRulesSchema = z.object({
   pointsToWinSet: z.number().int().min(1),
   pointsToWinDecidingSet: z.number().int().min(1),
   winBy: z.number().int().min(1),
+  /** Optional hard stop. A set can end here even without the win-by margin. */
+  pointCap: z.number().int().min(1).nullable().optional(),
+  /** Optional hard stop for the deciding set. */
+  decidingPointCap: z.number().int().min(1).nullable().optional(),
 });
 export type SetRules = z.infer<typeof SetRulesSchema>;
+
+export const PhaseSetRulesSchema = z.object({
+  pool: SetRulesSchema.optional(),
+  playoff: SetRulesSchema.optional(),
+});
+export type PhaseSetRules = z.infer<typeof PhaseSetRulesSchema>;
 
 export const TrackerConfigSchema = z.object({
   sport: z.string().min(1),
@@ -86,10 +96,64 @@ export const TrackerConfigSchema = z.object({
   layout: TrackerLayoutSchema,
   /** Validated by the scoring engine that uses it. */
   setRules: SetRulesSchema.optional(),
+  /** Pool or playoff rules that replace the tournament default for unstarted matches. */
+  phaseSetRules: PhaseSetRulesSchema.optional(),
   updatedAt: z.string().optional(),
   updatedBy: z.string().optional(),
 });
 export type TrackerConfig = z.infer<typeof TrackerConfigSchema>;
+
+export type MatchSetRuleSource = {
+  phase?: string | null;
+  status?: string | null;
+  startedAt?: unknown;
+  setRules?: SetRules | null;
+};
+
+function validSetRules(raw: unknown): SetRules | null {
+  const parsed = SetRulesSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+export function matchHasStarted(match: MatchSetRuleSource): boolean {
+  return match.status === "IN_PROGRESS" || match.status === "COMPLETED" || !!match.startedAt;
+}
+
+/** Pool or playoff rules, or the tournament default. */
+export function resolvePhaseSetRules(config: TrackerConfig, phase?: string | null): SetRules {
+  if (!config.setRules) throw new Error("Tracker settings are missing set rules.");
+  const override = phase === "PLAYOFF" ? config.phaseSetRules?.playoff : config.phaseSetRules?.pool;
+  return override ?? config.setRules;
+}
+
+/**
+ * Rules used to score a match. Started matches keep the copy frozen at start.
+ * Unstarted matches follow the current tournament or phase rules.
+ */
+export function setRulesForMatch(config: TrackerConfig, match: MatchSetRuleSource): SetRules {
+  const frozen = validSetRules(match.setRules);
+  if (frozen && matchHasStarted(match)) return frozen;
+  return resolvePhaseSetRules(config, match.phase);
+}
+
+export function configForMatch(config: TrackerConfig, match: MatchSetRuleSource): TrackerConfig {
+  return { ...config, setRules: setRulesForMatch(config, match) };
+}
+
+/** Persist the resolved rules if this started match does not already have a copy. */
+export function frozenSetRulesPatch(
+  match: MatchSetRuleSource,
+  config: TrackerConfig
+): { setRules: SetRules } | Record<string, never> {
+  if (validSetRules(match.setRules) && matchHasStarted(match)) return {};
+  return { setRules: resolvePhaseSetRules(config, match.phase) };
+}
+
+/** Pool rules used for standings labels. Standings count pool play only. */
+export function standingsSetRules(config: TrackerConfig | null | undefined): SetRules | null {
+  if (!config?.setRules) return null;
+  return config.phaseSetRules?.pool ?? config.setRules;
+}
 
 export const DEFAULT_TRACKER_COLORS: TrackerColors = {
   positive: "#3b82f6",

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  PhaseSetRulesSchema,
   SetRulesSchema,
   StatCategorySchema,
   TrackerColorsSchema,
@@ -28,6 +29,12 @@ export const TrackerSettingsUpdateSchema = z.object({
   colors: TrackerColorsSchema.optional(),
   layout: TrackerLayoutSchema.optional(),
   setRules: SetRulesSchema.optional(),
+  phaseSetRules: z
+    .object({
+      pool: SetRulesSchema.nullable().optional(),
+      playoff: SetRulesSchema.nullable().optional(),
+    })
+    .optional(),
 });
 
 export type TrackerSettingsUpdate = z.infer<typeof TrackerSettingsUpdateSchema>;
@@ -132,6 +139,24 @@ export function trackerSettingsUpdates(
     const problem = engine.validateRules({ ...current, setRules: body.setRules });
     if (problem) return { ok: false, error: problem };
     updates.setRules = body.setRules;
+  }
+
+  if (body.phaseSetRules) {
+    const nextPhase = { ...(current.phaseSetRules ?? {}) };
+    for (const phase of ["pool", "playoff"] as const) {
+      const value = body.phaseSetRules[phase];
+      if (value === undefined) continue;
+      if (value === null) {
+        delete nextPhase[phase];
+        continue;
+      }
+      const problem = engine.validateRules({ ...current, setRules: value, phaseSetRules: undefined });
+      if (problem) return { ok: false, error: problem };
+      nextPhase[phase] = value;
+    }
+    const parsed = PhaseSetRulesSchema.safeParse(nextPhase);
+    if (!parsed.success) return { ok: false, error: "Phase set rules are invalid" };
+    updates.phaseSetRules = parsed.data;
   }
 
   if (Object.keys(updates).length === 0) return { ok: false, error: "No valid fields to update" };

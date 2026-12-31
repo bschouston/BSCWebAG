@@ -1,7 +1,7 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import { categoryCountsTowardPoints } from "@bsc/shared";
+import { categoryCountsTowardPoints, frozenSetRulesPatch } from "@bsc/shared";
 import { loadScoringContext, tournamentErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
@@ -105,8 +105,10 @@ export async function PATCH(
       if (change && !change.ok) return { status: change.status, error: change.error };
       const scoreAdjusted = !!change;
       if (change) {
-        t.update(matchRef, change.updates);
+        t.update(matchRef, { ...change.updates, ...frozenSetRulesPatch(match, ctx.config) });
         writeTeamTotalsChange(t, tournamentRef, engine, match, change.next);
+      } else if (!match.setRules && (match.status === "IN_PROGRESS" || match.status === "COMPLETED")) {
+        t.update(matchRef, frozenSetRulesPatch(match, ctx.config));
       }
 
       t.update(playRef, {

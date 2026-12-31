@@ -1,10 +1,10 @@
 import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
-import { Timestamp } from "firebase-admin/firestore";
-import { getMatchEditBlockers } from "@bsc/shared";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { frozenSetRulesPatch, getMatchEditBlockers } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
-import { removeMatches, tournamentErrorResponse } from "@bsc/shared/server";
+import { loadScoringContext, removeMatches, tournamentErrorResponse } from "@bsc/shared/server";
 import {
   countActiveLocksForMatch,
   countPlaysForMatch,
@@ -138,8 +138,22 @@ export async function PATCH(
     }
   }
 
-  await ref.update(updates);
-  return NextResponse.json({ ok: true });
+  try {
+    if (updates.status === "IN_PROGRESS") {
+      const ctx = await loadScoringContext(adminDb, tournamentId, "admin");
+      Object.assign(updates, frozenSetRulesPatch({ ...match, status: "IN_PROGRESS" }, ctx.config), {
+        startedAt: match.startedAt ?? Timestamp.now(),
+      });
+    } else if (updates.status === "UPCOMING") {
+      updates.setRules = FieldValue.delete();
+    }
+    await ref.update(updates);
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
+    throw err;
+  }
 }
 
 export async function DELETE(

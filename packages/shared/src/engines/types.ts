@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { TrackerConfig, TrackerStat } from "../tracker-config";
+import type { SetRules, TrackerConfig, TrackerStat } from "../tracker-config";
 import type { StandingsConfig, StandingsPoints } from "../standings-config";
 
 /** Stored on each tournament as `engine`. */
@@ -22,6 +22,9 @@ export type EngineMatch = {
   currentSet?: number;
   setScores?: PeriodScore[] | null;
   playSeq?: number;
+  startedAt?: unknown;
+  /** Frozen copy of the set rules this match started with. */
+  setRules?: SetRules | null;
 };
 
 export type EnginePlay = {
@@ -161,6 +164,8 @@ export type ScoringEngine = EngineSummary & {
   matchTotals: (match: EngineMatch) => Record<string, TeamTotals>;
 
   standings: EngineStandings;
+  /** Standings labels for this tournament's pool format. */
+  standingsView: (config: TrackerConfig | null | undefined) => EngineStandings;
 
   simulate: (
     config: TrackerConfig,

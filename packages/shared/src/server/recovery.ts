@@ -25,8 +25,8 @@ export class RecoveryError extends Error {
 type Saved = { id: string; data: DocumentData; plays: { id: string; data: DocumentData }[] };
 
 const isReset = (kind: RecoveryKind) => kind === "reset" || kind === "reset_all";
-const cleared = () => ({ status: "UPCOMING", playSeq: 0, startedAt: null, completedAt: null, winnerTeamId: null, lastPlayAt: null, editUnlock: null });
-const resultKeys = (engine: ScoringEngine) => [...Object.keys(cleared()), ...Object.keys(engine.emptyMatch())];
+const cleared = () => ({ status: "UPCOMING", playSeq: 0, startedAt: null, completedAt: null, winnerTeamId: null, lastPlayAt: null, editUnlock: null, setRules: FieldValue.delete() });
+const resultKeys = (engine: ScoringEngine) => [...Object.keys(cleared()).filter((k) => k !== "setRules"), "setRules", ...Object.keys(engine.emptyMatch())];
 
 async function actorName(db: Firestore, actor: RecoveryActor): Promise<string> {
   const u = (await db.collection("users").doc(actor.uid).get()).data() ?? {};

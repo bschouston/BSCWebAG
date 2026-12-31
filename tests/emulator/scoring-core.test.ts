@@ -241,6 +241,60 @@ describe("required setup", () => {
     expect(refused.status).toBe(400);
     const stats = await call("web", "GET", "tournaments/[tournamentId]/stats", { token: tokens.web, params: { tournamentId: id } });
     expect(stats.body.statPointWeights.serve_ace).toBe(9);
+
+    const laterRules = { ...before.setRules, pointsToWinSet: 21 };
+    expect((await save({ setRules: laterRules })).status).toBe(200);
+    expect((await db.doc(`tournaments/${id}/matches/m1`).get()).data()!.setRules.pointsToWinSet).toBe(before.setRules.pointsToWinSet);
+    expect((await db.doc(`tournaments/${id}/settings/tracker`).get()).data()!.setRules.pointsToWinSet).toBe(21);
+  });
+
+  it("freezes phase rules at start and applies later edits only to unstarted matches", async () => {
+    const made = await call("web", "POST", "tournaments", { token: tokens.web, body: { name: "Format", statTrackerId: "volleyball.v1" } });
+    const id = made.body.id as string;
+    const ref = db.doc(`tournaments/${id}`);
+    await ref.collection("matches").doc("pool").set({
+      teamAId: "ta", teamBId: "tb", status: "UPCOMING", scoreA: 0, scoreB: 0, currentSet: 1,
+      setScores: [{ a: 0, b: 0 }], playSeq: 0, phase: "POOL",
+    });
+    await ref.collection("matches").doc("later").set({
+      teamAId: "ta", teamBId: "tb", status: "UPCOMING", scoreA: 0, scoreB: 0, currentSet: 1,
+      setScores: [{ a: 0, b: 0 }], playSeq: 0, phase: "POOL",
+    });
+    await ref.collection("matches").doc("po").set({
+      teamAId: "ta", teamBId: "tb", status: "UPCOMING", scoreA: 0, scoreB: 0, currentSet: 1,
+      setScores: [{ a: 0, b: 0 }], playSeq: 0, phase: "PLAYOFF",
+    });
+    const settings = (await call("web", "GET", "tournaments/[tournamentId]/settings", { token: tokens.web, params: { tournamentId: id } })).body.config;
+    const playoffRules = { ...settings.setRules, totalSets: 5, setsToWin: 3 };
+    expect((await call("web", "PUT", "tournaments/[tournamentId]/settings", {
+      token: tokens.web, params: { tournamentId: id }, body: { phaseSetRules: { playoff: playoffRules } },
+    })).status).toBe(200);
+
+    await call("tracker", "POST", "locks/acquire", { token: tokens.tracker, body: { tournamentId: id, matchId: "pool", teamKey: "A" } });
+    expect((await call("tracker", "POST", "tournaments/[tournamentId]/matches/[matchId]/status", {
+      token: tokens.tracker, params: { tournamentId: id, matchId: "pool" }, body: { action: "start" },
+    })).status).toBe(200);
+    await call("tracker", "POST", "locks/acquire", { token: tokens.tracker, body: { tournamentId: id, matchId: "po", teamKey: "A" } });
+    expect((await call("tracker", "POST", "tournaments/[tournamentId]/matches/[matchId]/status", {
+      token: tokens.tracker, params: { tournamentId: id, matchId: "po" }, body: { action: "start" },
+    })).status).toBe(200);
+
+    expect((await ref.collection("matches").doc("pool").get()).data()!.setRules).toMatchObject({ totalSets: 3, setsToWin: 2 });
+    expect((await ref.collection("matches").doc("po").get()).data()!.setRules).toMatchObject({ totalSets: 5, setsToWin: 3 });
+
+    expect((await call("web", "PUT", "tournaments/[tournamentId]/settings", {
+      token: tokens.web, params: { tournamentId: id },
+      body: { setRules: { ...settings.setRules, pointsToWinSet: 21 }, phaseSetRules: { playoff: { ...playoffRules, pointsToWinSet: 21 } } },
+    })).status).toBe(200);
+
+    expect((await ref.collection("matches").doc("pool").get()).data()!.setRules.pointsToWinSet).toBe(settings.setRules.pointsToWinSet);
+    expect((await ref.collection("matches").doc("po").get()).data()!.setRules.pointsToWinSet).toBe(settings.setRules.pointsToWinSet);
+
+    await call("tracker", "POST", "locks/acquire", { token: tokens.tracker, body: { tournamentId: id, matchId: "later", teamKey: "A" } });
+    expect((await call("tracker", "POST", "tournaments/[tournamentId]/matches/[matchId]/status", {
+      token: tokens.tracker, params: { tournamentId: id, matchId: "later" }, body: { action: "start" },
+    })).status).toBe(200);
+    expect((await ref.collection("matches").doc("later").get()).data()!.setRules.pointsToWinSet).toBe(21);
   });
 });
 

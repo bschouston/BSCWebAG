@@ -1,6 +1,6 @@
 import { assertSnapshotWritable } from "@bsc/shared/tournament-guard";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
-import { isTrackerStatVisible } from "@bsc/shared";
+import { configForMatch, isTrackerStatVisible, setRulesForMatch, type SetRules } from "@bsc/shared";
 import { loadScoringContext, rebuildTournamentAggregates, scoringContextFor } from "@bsc/shared/server";
 
 export type SimulateSkip = { matchId: string; reason: string };
@@ -52,6 +52,8 @@ export async function simulateTournamentMatch(
     status?: string;
     teamAId?: string;
     teamBId?: string;
+    phase?: string;
+    setRules?: SetRules | null;
   };
   const status = String(match.status ?? "UPCOMING");
   if (status !== "UPCOMING") {
@@ -110,7 +112,8 @@ export async function simulateTournamentMatch(
   const now = Timestamp.now();
   const recordedBy = options?.recordedBy ?? "simulate";
 
-  const sim = engine.simulate(config, {
+  const matchConfig = configForMatch(config, match);
+  const sim = engine.simulate(matchConfig, {
     rosterA: playersA,
     rosterB: playersB,
     statKeys: visibleStats.map((s) => s.key),
@@ -147,6 +150,7 @@ export async function simulateTournamentMatch(
     startedAt: now,
     completedAt: now,
     ...sim.match,
+    setRules: setRulesForMatch(config, match),
     lastPlayAt: now,
     editUnlock: null,
   });
