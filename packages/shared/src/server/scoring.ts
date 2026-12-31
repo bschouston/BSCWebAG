@@ -1,5 +1,6 @@
-import { FieldValue, type DocumentReference, type DocumentSnapshot, type Firestore, type Transaction, type WriteBatch } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, type DocumentReference, type DocumentSnapshot, type Firestore, type Transaction, type WriteBatch } from "firebase-admin/firestore";
 import type { EngineMatch, ScoringEngine, Side } from "../engines/types";
+import { LOCK_TTL_MS } from "../lock-lease";
 import { getActiveUnlock, unlockCoversSet } from "../match-edit";
 import { addTeamTotals } from "../standings-rank";
 import { assertSnapshotWritable } from "../tournament-guard";
@@ -17,6 +18,15 @@ export function isActiveLock(data: Record<string, any> | undefined, nowMs = Date
 export function holdsLock(snap: DocumentSnapshot, uid: string, nowMs: number): boolean {
   const lock = snap.data();
   return snap.exists && lock?.ownerUid === uid && isActiveLock(lock, nowMs);
+}
+
+/** Extend the lease when this tablet still holds the lock. Unlock-only edits skip this. */
+export function renewHeldLock(t: Transaction, snap: DocumentSnapshot, uid: string, now: Timestamp) {
+  if (!holdsLock(snap, uid, now.toMillis())) return;
+  t.update(snap.ref, {
+    expiresAt: Timestamp.fromMillis(now.toMillis() + LOCK_TTL_MS),
+    heartbeatAt: now,
+  });
 }
 
 /** Why a tablet may not edit this period, or null. */

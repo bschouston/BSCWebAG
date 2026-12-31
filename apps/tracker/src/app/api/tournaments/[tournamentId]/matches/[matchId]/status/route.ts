@@ -1,6 +1,6 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { frozenSetRulesPatch } from "@bsc/shared";
-import { checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
+import { holdsLock, loadScoringContext, lockRef as teamLockRef, renewHeldLock, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import type { MatchAction } from "@bsc/shared";
@@ -64,9 +64,10 @@ export async function POST(
       if (!isAdmin && ![lockASnap, lockBSnap].some((snap) => holdsLock(snap, user.uid, now.toMillis()))) {
         return { status: 403 as const, error: "You must hold a tracker lock on this match" };
       }
-
       const outcome = engine.applyAction(match, action, ctx.config);
       if (!outcome.ok) return { status: outcome.status, error: outcome.error };
+      renewHeldLock(t, lockASnap, user.uid, now);
+      renewHeldLock(t, lockBSnap, user.uid, now);
       if (!outcome.updates) {
         if (action === "start" && !match.setRules) {
           t.update(matchRef, frozenSetRulesPatch({ ...match, status: "IN_PROGRESS" }, ctx.config));

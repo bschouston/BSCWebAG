@@ -1,70 +1,40 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
-import { getAdminAuth, getAdminDb } from "../../../../lib/firebase/admin";
-import { TeamKeySchema } from "@bsc/shared";
+import { LOCK_TTL_MS, TeamKeySchema } from "@bsc/shared";
+import { getAdminDb } from "../../../../lib/firebase/admin";
+import { requireTracker } from "../../../../lib/server-auth";
 import { logTrackerMatchAction } from "../../../../lib/tracker-audit";
 
 export const dynamic = "force-dynamic";
 
-const LockRequestSchema = {
-  parse(input: any) {
-    const teamKey = TeamKeySchema.safeParse(input?.teamKey);
-    if (!teamKey.success) throw new Error("Invalid teamKey");
-    const tournamentId = String(input?.tournamentId ?? "").trim();
-    const matchId = String(input?.matchId ?? "").trim();
-    if (!tournamentId) throw new Error("Missing tournamentId");
-    if (!matchId) throw new Error("Missing matchId");
-    return { tournamentId, matchId, teamKey: teamKey.data as "A" | "B" };
-  },
-};
-
 export async function POST(req: NextRequest) {
-  const authHeader = req.headers.get("authorization") ?? req.headers.get("Authorization");
-  if (!authHeader?.startsWith("Bearer ")) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { user, error } = await requireTracker(req);
+  if (error) return error;
 
-  const token = authHeader.slice(7);
-  const adminAuth = getAdminAuth();
   const adminDb = getAdminDb();
-
-  let decoded: { uid: string; name?: string } | null = null;
-  try {
-    const d = await adminAuth.verifyIdToken(token);
-    decoded = { uid: d.uid, name: d.name };
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const userDoc = await adminDb.collection("users").doc(decoded.uid).get();
-  const role = userDoc.data()?.role;
-  if (role !== "TRACKER" && role !== "ADMIN" && role !== "SUPER_ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  let body: any;
+  let body: unknown;
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  let parsed: { tournamentId: string; matchId: string; teamKey: "A" | "B" };
-  try {
-    parsed = LockRequestSchema.parse(body);
-  } catch (e: any) {
-    return NextResponse.json({ error: e?.message ?? "Invalid payload" }, { status: 400 });
+  const tournamentId = String((body as { tournamentId?: unknown })?.tournamentId ?? "").trim();
+  const matchId = String((body as { matchId?: unknown })?.matchId ?? "").trim();
+  const teamKeyParsed = TeamKeySchema.safeParse((body as { teamKey?: unknown })?.teamKey);
+  if (!tournamentId || !matchId || !teamKeyParsed.success) {
+    return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
   }
+  const teamKey = teamKeyParsed.data as "A" | "B";
 
-  const { tournamentId, matchId, teamKey } = parsed;
   const lockId = `${matchId}_${teamKey}`;
   const lockRef = adminDb.collection("tournaments").doc(tournamentId).collection("locks").doc(lockId);
 
-  // Session lock: short lease renewed by the heartbeat endpoint while the
-  // tracker is open, released on "Finish & submit" or by admin force-release.
+  // Session lock: short lease renewed by heartbeat and capture writes, shortened
+  // on hide, released on Back / submit / sign out or by admin force-release.
   const now = Timestamp.now();
-  const expiresAt = Timestamp.fromMillis(now.toMillis() + 5 * 60 * 1000);
+  const expiresAt = Timestamp.fromMillis(now.toMillis() + LOCK_TTL_MS);
 
   try {
     const result = await adminDb.runTransaction(async (t) => {
@@ -73,13 +43,13 @@ export async function POST(req: NextRequest) {
         assertTournamentWritable(adminDb, tournamentId, "capture", t),
       ]);
       if (snap.exists) {
-        const data = snap.data() as any;
+        const data = snap.data() as Record<string, unknown>;
         const releasedAt = data.releasedAt as Timestamp | undefined;
         const currentExpiresAt = data.expiresAt as Timestamp | undefined;
         const isExpired = currentExpiresAt ? currentExpiresAt.toMillis() <= now.toMillis() : true;
         const isReleased = !!releasedAt;
 
-        if (!isExpired && !isReleased && data.ownerUid && data.ownerUid !== decoded.uid) {
+        if (!isExpired && !isReleased && data.ownerUid && data.ownerUid !== user.uid) {
           return { ok: false as const, conflict: true as const, lock: { id: snap.id, ...data } };
         }
       }
@@ -89,13 +59,13 @@ export async function POST(req: NextRequest) {
         {
           matchId,
           teamKey,
-          ownerUid: decoded.uid,
-          ownerName: userDoc.data()?.firstName
-            ? `${userDoc.data()?.firstName ?? ""} ${userDoc.data()?.lastName ?? ""}`.trim()
-            : decoded.name ?? "",
+          ownerUid: user.uid,
+          ownerName: user.displayName,
           createdAt: now,
           expiresAt,
+          heartbeatAt: now,
           releasedAt: null,
+          hiddenAt: null,
         },
         { merge: true }
       );
@@ -107,7 +77,7 @@ export async function POST(req: NextRequest) {
           id: lockId,
           matchId,
           teamKey,
-          ownerUid: decoded.uid,
+          ownerUid: user.uid,
           expiresAt: expiresAt.toDate().toISOString(),
         },
       };
@@ -115,7 +85,7 @@ export async function POST(req: NextRequest) {
 
     if (!result.ok) {
       const conflict = result.lock as Record<string, unknown>;
-      const expiresAt = conflict.expiresAt as Timestamp | undefined;
+      const conflictExpires = conflict.expiresAt as Timestamp | undefined;
       return NextResponse.json(
         {
           error: "Lock already held",
@@ -125,21 +95,16 @@ export async function POST(req: NextRequest) {
             teamKey: conflict.teamKey,
             ownerUid: conflict.ownerUid,
             ownerName: String(conflict.ownerName ?? "").trim() || "Unknown tracker",
-            expiresAt: expiresAt?.toDate?.()?.toISOString?.() ?? null,
+            expiresAt: conflictExpires?.toDate?.()?.toISOString?.() ?? null,
           },
         },
         { status: 409 }
       );
     }
 
-    const email = (userDoc.data() as { email?: string })?.email ?? null;
-    const displayName = userDoc.data()?.firstName
-      ? `${userDoc.data()?.firstName ?? ""} ${userDoc.data()?.lastName ?? ""}`.trim()
-      : decoded.name ?? "Tracker";
-
     void logTrackerMatchAction(
       adminDb,
-      { uid: decoded.uid, email, displayName },
+      { uid: user.uid, email: user.email, displayName: user.displayName },
       tournamentId,
       matchId,
       teamKey,
@@ -147,10 +112,9 @@ export async function POST(req: NextRequest) {
     );
 
     return NextResponse.json(result);
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse(err);
     console.error("Lock acquire failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
-

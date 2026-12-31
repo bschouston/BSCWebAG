@@ -1,21 +1,18 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
-import { TeamKeySchema } from "@bsc/shared";
+import { LOCK_TTL_MS, TeamKeySchema } from "@bsc/shared";
 import { getAdminDb } from "../../../../lib/firebase/admin";
 import { requireTracker } from "../../../../lib/server-auth";
 
 export const dynamic = "force-dynamic";
-
-/** Lock lease renewed by the tracker UI every ~60s; a dead tablet frees in ~5 min. */
-const LOCK_TTL_MS = 5 * 60 * 1000;
 
 export async function POST(req: NextRequest) {
   const { user, error } = await requireTracker(req);
   if (error) return error;
 
   const adminDb = getAdminDb();
-  const body = (await req.json().catch(() => ({}))) as any;
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
   const tournamentId = String(body?.tournamentId ?? "").trim();
   const matchId = String(body?.matchId ?? "").trim();
@@ -40,10 +37,10 @@ export async function POST(req: NextRequest) {
         assertTournamentWritable(adminDb, tournamentId, "capture", t),
       ]);
       if (!snap.exists) return { ok: false as const, reason: "Lock not found" };
-      const lock = snap.data() as any;
+      const lock = snap.data() as Record<string, unknown>;
       if (lock?.ownerUid !== user.uid) return { ok: false as const, reason: "Not lock owner" };
       if (lock?.releasedAt) return { ok: false as const, reason: "Lock was released" };
-      t.update(lockRef, { expiresAt, heartbeatAt: now });
+      t.update(lockRef, { expiresAt, heartbeatAt: now, hiddenAt: null });
       return { ok: true as const, expiresAt: expiresAt.toDate().toISOString() };
     });
 

@@ -45,6 +45,7 @@ import {
 import { db } from "@/lib/firebase/client";
 import { profileCanManageTrackerSports, useAuth } from "@/lib/auth-context";
 import { useCaptureQueue } from "@/lib/use-capture-queue";
+import { useLockSession } from "@/lib/use-lock-session";
 type TeamKey = "A" | "B";
 
 type MatchDoc = {
@@ -73,8 +74,6 @@ type PlayRow = {
   kind?: "score_adjust" | "stat";
   delta?: number;
 };
-
-const HEARTBEAT_MS = 60 * 1000;
 
 const BTN = {
   compact: "h-9 min-h-9 min-w-0 px-1 text-[10px] rounded-lg",
@@ -145,9 +144,6 @@ export default function TrackPage({
   /** Completed-match edit skips team session locks (same as view-only). */
   const skipTeamLock = viewOnly || editMode;
 
-  const [lockState, setLockState] = useState<"acquiring" | "held" | "lost">(
-    skipTeamLock ? "held" : "acquiring"
-  );
   const [match, setMatch] = useState<MatchDoc | null>(null);
   const [teamNames, setTeamNames] = useState<Record<string, string>>({});
   const [roster, setRoster] = useState<PlayerRow[]>([]);
@@ -174,9 +170,7 @@ export default function TrackPage({
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
 
-  const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const adminAutoUnlockDoneRef = useRef(false);
-  const releaseLockRef = useRef<(() => Promise<void>) | null>(null);
 
   const api = useCallback(
     async (path: string, body?: unknown) => {
@@ -193,16 +187,20 @@ export default function TrackPage({
     [user]
   );
 
-  const releaseTeamLock = useCallback(async () => {
-    if (skipTeamLock) return;
-    try {
-      await api("/api/locks/release", { tournamentId, matchId, teamKey });
-    } catch {
-      // lock may already be gone
-    }
-  }, [api, skipTeamLock, tournamentId, matchId, teamKey]);
-
-  releaseLockRef.current = () => releaseTeamLock();
+  const {
+    lockState,
+    lockError,
+    lockReady,
+    releaseTeamLock,
+    noteCaptureFailure,
+  } = useLockSession({
+    skip: skipTeamLock,
+    loading,
+    user,
+    tournamentId,
+    matchId,
+    teamKey,
+  });
 
   // Online/offline indicator.
   useEffect(() => {
@@ -222,54 +220,6 @@ export default function TrackPage({
     const id = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-
-  // Acquire (or resume) the session lock, then keep it alive with heartbeats.
-  // View-only and admin edit of completed matches skip team locks entirely.
-  // Cleanup releases the lock so backing out / leaving the page frees it.
-  useEffect(() => {
-    if (loading) return;
-    if (!user) {
-      window.location.assign("/login");
-      return;
-    }
-    if (skipTeamLock) {
-      setLockState("held");
-      return;
-    }
-    let cancelled = false;
-
-    const acquire = async () => {
-      try {
-        await api("/api/locks/acquire", { tournamentId, matchId, teamKey });
-        if (!cancelled) setLockState("held");
-      } catch (e: any) {
-        if (!cancelled) {
-          setLockState("lost");
-          setError(e?.message ?? "Unable to acquire lock");
-        }
-      }
-    };
-    void acquire();
-
-    heartbeatRef.current = setInterval(() => {
-      api("/api/locks/heartbeat", { tournamentId, matchId, teamKey }).catch(() => {
-        setLockState("lost");
-      });
-    }, HEARTBEAT_MS);
-
-    const onPageHide = () => {
-      void releaseLockRef.current?.();
-    };
-    window.addEventListener("pagehide", onPageHide);
-
-    return () => {
-      cancelled = true;
-      if (heartbeatRef.current) clearInterval(heartbeatRef.current);
-      window.removeEventListener("pagehide", onPageHide);
-      void releaseLockRef.current?.();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, user, tournamentId, matchId, teamKey, skipTeamLock]);
 
   // Tournament doc -> engine and registered tracker -> that sport's settings.
   useEffect(() => {
@@ -487,13 +437,13 @@ export default function TrackPage({
 
   const canRecord =
     !viewOnly &&
-    ((!viewedSetLocked && status === "IN_PROGRESS" && lockState === "held" && activeSet === currentSet) ||
+    ((!viewedSetLocked && status === "IN_PROGRESS" && lockReady && activeSet === currentSet) ||
       viewedSetUnlocked);
 
   const canAdjustScore =
     !viewOnly &&
     status !== "UPCOMING" &&
-    lockState === "held" &&
+    lockReady &&
     ((!viewedSetLocked && status === "IN_PROGRESS" && activeSet === currentSet) || viewedSetUnlocked);
 
   const queueEnabled =
@@ -508,7 +458,10 @@ export default function TrackPage({
     matchId,
     teamKey,
     user,
-    onError: setError,
+    onError: (message) => {
+      setError(message);
+      noteCaptureFailure(message);
+    },
   });
 
   // This team's play history (latest first). Filtered to the active set in viewedPlays.
@@ -765,6 +718,7 @@ export default function TrackPage({
     },
     onSignOut: async () => {
       await waitForIdle();
+      await releaseTeamLock();
       await signOut();
     },
   };
@@ -813,7 +767,7 @@ export default function TrackPage({
       <main className="max-w-xl mx-auto p-6 space-y-4">
         <h1 className="text-2xl font-extrabold tracking-tight">Tracking unavailable</h1>
         <p className="text-destructive">
-          {setupError ?? error ?? "Another tablet holds the lock for this team."}
+          {setupError ?? lockError ?? error ?? "Another tablet holds the lock for this team."}
         </p>
         <Button variant="outline" asChild>
           <Link href={`/tournaments/${tournamentId}/matches/${matchId}`}>
@@ -833,6 +787,11 @@ export default function TrackPage({
       {!online && (
         <div className="shrink-0 bg-destructive text-white text-xs font-semibold text-center py-1.5 flex items-center justify-center gap-2">
           <WifiOff className="h-3.5 w-3.5" /> Offline — reconnect to keep recording stats
+        </div>
+      )}
+      {lockState === "reconnecting" && (
+        <div className="shrink-0 bg-amber-500/15 text-amber-800 dark:text-amber-200 text-xs font-semibold text-center py-1.5">
+          Reconnecting — this tablet is keeping the session and will retry the lock
         </div>
       )}
       {viewOnly && (
@@ -888,7 +847,7 @@ function TrackTopBar({
   className,
 }: {
   trackedTeamName: string;
-  lockState: "acquiring" | "held" | "lost";
+  lockState: "acquiring" | "held" | "reconnecting" | "lost";
   pendingTaps: number;
   viewOnly?: boolean;
   editMode?: boolean;
@@ -919,6 +878,8 @@ function TrackTopBar({
           <span className="ml-1 text-amber-600 dark:text-amber-400">· admin edit</span>
         ) : lockState === "held" ? (
           <span className="text-green-500"> · Lock held</span>
+        ) : lockState === "reconnecting" ? (
+          <span className="text-amber-700 dark:text-amber-300"> · Reconnecting</span>
         ) : (
           " · Connecting…"
         )}

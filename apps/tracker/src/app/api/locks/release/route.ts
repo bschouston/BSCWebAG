@@ -1,37 +1,21 @@
 import { isTournamentWritable } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
-import { getAdminAuth, getAdminDb } from "../../../../lib/firebase/admin";
-import { TeamKeySchema } from "@bsc/shared";
+import { LOCK_HIDE_GRACE_MS, TeamKeySchema } from "@bsc/shared";
+import { getAdminDb } from "../../../../lib/firebase/admin";
+import { requireTracker } from "../../../../lib/server-auth";
 import { logTrackerMatchAction } from "../../../../lib/tracker-audit";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const authHeader = req.headers.get("authorization") ?? req.headers.get("Authorization");
-  if (!authHeader?.startsWith("Bearer ")) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { user, error } = await requireTracker(req);
+  if (error) return error;
 
-  const token = authHeader.slice(7);
-  const adminAuth = getAdminAuth();
   const adminDb = getAdminDb();
-
-  let uid: string;
-  let email: string | null = null;
-  let displayName = "Tracker";
+  let body: Record<string, unknown>;
   try {
-    const d = await adminAuth.verifyIdToken(token);
-    uid = d.uid;
-    email = d.email ?? null;
-    displayName = d.name ?? "Tracker";
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  let body: any;
-  try {
-    body = await req.json();
+    body = (await req.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
@@ -42,50 +26,57 @@ export async function POST(req: NextRequest) {
   if (!tournamentId || !matchId || !teamKeyParsed.success) {
     return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
   }
+  const grace = body?.grace === true;
 
   const teamKey = teamKeyParsed.data as "A" | "B";
   const lockId = `${matchId}_${teamKey}`;
   const lockRef = adminDb.collection("tournaments").doc(tournamentId).collection("locks").doc(lockId);
 
   try {
-    const readOnly = await adminDb.runTransaction(async (t) => {
+    const outcome = await adminDb.runTransaction(async (t) => {
       const [snap, writable] = await Promise.all([
         t.get(lockRef),
         isTournamentWritable(adminDb, tournamentId, "capture", t),
       ]);
-      if (!writable) return true;
-      if (!snap.exists) return;
-      const data = snap.data() as any;
-      if (data.ownerUid && data.ownerUid !== uid) {
+      if (!writable) return { readOnly: true as const };
+      if (!snap.exists) return { readOnly: false as const };
+      const data = snap.data() as Record<string, unknown>;
+      if (data.ownerUid && data.ownerUid !== user.uid) {
         throw new Error("Forbidden");
       }
-      t.update(lockRef, { releasedAt: Timestamp.now() });
+      const now = Timestamp.now();
+      if (grace) {
+        const expiresAt = data.expiresAt as Timestamp | undefined;
+        const stillActive = !data.releasedAt && (expiresAt?.toMillis?.() ?? 0) > now.toMillis();
+        if (!stillActive) return { readOnly: false as const };
+        t.update(lockRef, {
+          expiresAt: Timestamp.fromMillis(now.toMillis() + LOCK_HIDE_GRACE_MS),
+          hiddenAt: now,
+        });
+        return { readOnly: false as const };
+      }
+      t.update(lockRef, { releasedAt: now, hiddenAt: null });
+      return { readOnly: false as const };
     });
-    if (readOnly) return NextResponse.json({ ok: true });
+    if (outcome.readOnly) return NextResponse.json({ ok: true });
 
-    const userDoc = await adminDb.collection("users").doc(uid).get();
-    const userData = userDoc.data() as { email?: string; firstName?: string; lastName?: string } | undefined;
-    if (userData?.firstName) {
-      displayName = `${userData.firstName ?? ""} ${userData.lastName ?? ""}`.trim();
+    if (!grace) {
+      void logTrackerMatchAction(
+        adminDb,
+        { uid: user.uid, email: user.email, displayName: user.displayName },
+        tournamentId,
+        matchId,
+        teamKey,
+        "lock_release"
+      );
     }
-    email = userData?.email ?? email;
-
-    void logTrackerMatchAction(
-      adminDb,
-      { uid, email, displayName },
-      tournamentId,
-      matchId,
-      teamKey,
-      "lock_release"
-    );
 
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    if (String(err?.message).includes("Forbidden")) {
+  } catch (err: unknown) {
+    if (String((err as { message?: string })?.message).includes("Forbidden")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     console.error("Lock release failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
-

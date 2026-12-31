@@ -1,5 +1,5 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
-import { captureActionRef, checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, parseCaptureActionId, replayedCaptureResult, scoringErrorResponse, storeCaptureAction, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
+import { captureActionRef, checkPeriodAccess, loadScoringContext, lockRef as teamLockRef, parseCaptureActionId, renewHeldLock, replayedCaptureResult, scoringErrorResponse, storeCaptureAction, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { TeamKeySchema, categoryCountsTowardPoints, frozenSetRulesPatch } from "@bsc/shared";
@@ -99,6 +99,7 @@ export async function POST(
         ? engine.adjustScore(match, { period: targetSet, side: play.pointTo, delta: -scoreDelta, clamp: true })
         : null;
       if (change && !change.ok) return { status: change.status, error: change.error };
+      renewHeldLock(t, lockSnap, user.uid, now);
       const setScores = engine.periods(change ? change.next : match);
 
       t.update(playDoc.ref, { deleted: true, deletedBy: user.uid, deletedAt: now });
