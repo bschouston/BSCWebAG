@@ -1,17 +1,7 @@
 import { assertSnapshotWritable } from "@bsc/shared/tournament-guard";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
-import {
-  DEFAULT_SET_RULES,
-  isSetComplete,
-  isTrackerStatVisible,
-  MISSING_STAT_TRACKER_MESSAGE,
-  readStatTrackerId,
-  type SetRules,
-  type TrackerStat,
-} from "@bsc/shared";
-import { getOrSeedTrackerConfig } from "./tracker-config-server";
-import { sportFromStatTrackerId } from "./match-edit";
-import { rebuildTournamentAggregates } from "./tournament-stats-rebuild";
+import { isTrackerStatVisible } from "@bsc/shared";
+import { loadScoringContext, rebuildTournamentAggregates, scoringContextFor } from "@bsc/shared/server";
 
 export type SimulateSkip = { matchId: string; reason: string };
 
@@ -22,45 +12,6 @@ export type SimulateMatchResult = {
   scoreB: number;
   winnerTeamId: string;
 };
-
-function pick<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)]!;
-}
-
-function randInt(min: number, max: number): number {
-  return min + Math.floor(Math.random() * (max - min + 1));
-}
-
-/** Generate a completed set score favoring `winner` ("A" | "B"). */
-function randomCompletedSetScore(
-  setNumber: number,
-  rules: SetRules,
-  winner: "A" | "B"
-): { a: number; b: number } {
-  const target =
-    setNumber >= rules.totalSets ? rules.pointsToWinDecidingSet : rules.pointsToWinSet;
-  const winBy = Math.max(1, rules.winBy);
-  const winnerPts = target + randInt(0, 3);
-  const loserPts = Math.max(0, winnerPts - winBy - randInt(0, 5));
-  const score = { a: 0, b: 0 };
-  if (winner === "A") {
-    score.a = winnerPts;
-    score.b = loserPts;
-  } else {
-    score.b = winnerPts;
-    score.a = loserPts;
-  }
-  if (!isSetComplete(score.a, score.b, setNumber, rules)) {
-    if (winner === "A") {
-      score.a = target;
-      score.b = Math.max(0, target - winBy);
-    } else {
-      score.b = target;
-      score.a = Math.max(0, target - winBy);
-    }
-  }
-  return score;
-}
 
 async function deleteLocksForMatch(
   adminDb: Firestore,
@@ -96,7 +47,7 @@ export async function simulateTournamentMatch(
   assertSnapshotWritable(tournamentSnap, "capture");
   if (!matchSnap.exists) throw new Error("Match not found");
 
-  const tournament = tournamentSnap.data() as { statTrackerId?: string };
+  const tournament = tournamentSnap.data();
   const match = matchSnap.data() as {
     status?: string;
     teamAId?: string;
@@ -130,13 +81,9 @@ export async function simulateTournamentMatch(
   if (!playersA.length) throw new Error("Team A has no rostered players");
   if (!playersB.length) throw new Error("Team B has no rostered players");
 
-  const statTrackerId = readStatTrackerId(tournament.statTrackerId);
-  if (!statTrackerId) throw new Error(MISSING_STAT_TRACKER_MESSAGE);
-  const sport = sportFromStatTrackerId(statTrackerId);
-  const config = await getOrSeedTrackerConfig(sport);
-  const setRules: SetRules = config.setRules ?? DEFAULT_SET_RULES;
+  const { engine, config } = await scoringContextFor(adminDb, tournament);
   const visibleStats = config.stats.filter(
-    (s: TrackerStat) => isTrackerStatVisible(s) && s.requiresPlayer
+    (s) => isTrackerStatVisible(s) && s.requiresPlayer
   );
   if (!visibleStats.length) {
     throw new Error("No visible player stats available for simulation");
@@ -163,94 +110,21 @@ export async function simulateTournamentMatch(
   const now = Timestamp.now();
   const recordedBy = options?.recordedBy ?? "simulate";
 
-  let scoreA = 0;
-  let scoreB = 0;
-  let playSeq = 0;
-  let playsWritten = 0;
-  const setScores: { a: number; b: number }[] = [];
-  const playDocs: {
-    seq: number;
-    teamKey: "A" | "B";
-    setNumber: number;
-    entries: { playerId: string; statKey: string }[];
-    kind?: "score_adjust" | "stat";
-    delta?: number;
-    pointTo?: "A" | "B" | null;
-  }[] = [];
-
-  const matchWinner: "A" | "B" = Math.random() < 0.5 ? "A" : "B";
-  const setsToWin = setRules.setsToWin;
-  let setNumber = 1;
-
-  while (Math.max(scoreA, scoreB) < setsToWin && setNumber <= setRules.totalSets) {
-    let setWinner: "A" | "B" = matchWinner;
-    const winnerSets = matchWinner === "A" ? scoreA : scoreB;
-    const loserSets = matchWinner === "A" ? scoreB : scoreA;
-    const setsLeftIncludingThis = setRules.totalSets - setNumber + 1;
-    if (
-      loserSets < setsToWin - 1 &&
-      winnerSets + (setsLeftIncludingThis - 1) >= setsToWin &&
-      Math.random() < 0.35
-    ) {
-      setWinner = matchWinner === "A" ? "B" : "A";
-    }
-
-    const final = randomCompletedSetScore(setNumber, setRules, setWinner);
-
-    let a = 0;
-    let b = 0;
-    const path: ("A" | "B")[] = [];
-    while (a < final.a || b < final.b) {
-      const canA = a < final.a;
-      const canB = b < final.b;
-      if (canA && canB) path.push(Math.random() < 0.5 ? "A" : "B");
-      else if (canA) path.push("A");
-      else path.push("B");
-      if (path[path.length - 1] === "A") a += 1;
-      else b += 1;
-    }
-
-    for (const pointTo of path) {
-      const teamKey = pointTo;
-      const roster = teamKey === "A" ? playersA : playersB;
-      // 0–2 single-entry stat taps (same shape as live recordTap), then Score +1.
-      const tapCount = randInt(0, 2);
-      for (let i = 0; i < tapCount; i += 1) {
-        playSeq += 1;
-        playDocs.push({
-          seq: playSeq,
-          teamKey,
-          setNumber,
-          entries: [{ playerId: pick(roster), statKey: pick(visibleStats).key }],
-          kind: "stat",
-          pointTo: null,
-        });
-        playsWritten += 1;
-      }
-      playSeq += 1;
-      playDocs.push({
-        seq: playSeq,
-        teamKey,
-        setNumber,
-        entries: [],
-        kind: "score_adjust",
-        delta: 1,
-        pointTo: teamKey,
-      });
-      playsWritten += 1;
-    }
-
-    setScores.push({ a: final.a, b: final.b });
-    if (setWinner === "A") scoreA += 1;
-    else scoreB += 1;
-    setNumber += 1;
-
-    if (Math.max(scoreA, scoreB) >= setsToWin) break;
-  }
+  const sim = engine.simulate(config, {
+    rosterA: playersA,
+    rosterB: playersB,
+    statKeys: visibleStats.map((s) => s.key),
+    teamAId,
+    teamBId,
+    // Called from this file so tests can seed the simulator alone.
+    random: () => Math.random(),
+  });
+  const { scoreA, scoreB, winnerTeamId } = sim;
+  const playsWritten = sim.plays.length;
 
   let batch = adminDb.batch();
   let ops = 0;
-  for (const play of playDocs) {
+  for (const play of sim.plays) {
     const playRef = matchRef.collection("plays").doc();
     batch.set(playRef, {
       ...play,
@@ -268,18 +142,11 @@ export async function simulateTournamentMatch(
     }
   }
 
-  const winnerTeamId = scoreA > scoreB ? teamAId : teamBId;
-  const currentSet = Math.max(1, setScores.length);
   batch.update(matchRef, {
     status: "COMPLETED",
     startedAt: now,
     completedAt: now,
-    currentSet,
-    setScores,
-    scoreA,
-    scoreB,
-    playSeq,
-    winnerTeamId,
+    ...sim.match,
     lastPlayAt: now,
     editUnlock: null,
   });
@@ -305,6 +172,7 @@ export async function simulateAllUpcomingMatches(
   const tournamentSnap = await tournamentRef.get();
   if (!tournamentSnap.exists) throw new Error("Tournament not found");
   assertSnapshotWritable(tournamentSnap, "capture");
+  await loadScoringContext(adminDb, tournamentId);
 
   const matchesSnap = await tournamentRef.collection("matches").get();
   const simulated: SimulateMatchResult[] = [];

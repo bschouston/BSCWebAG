@@ -1,17 +1,9 @@
-import { Timestamp } from "firebase-admin/firestore";
-import {
-  TrackerConfigSchema,
-  normalizeTrackerConfig,
-  isKnownSport as isBuiltInSport,
-  tryGetContainerModule,
-  type TrackerConfig,
-} from "@bsc/shared";
+import { findRegisteredTrackerBySport, loadTrackerConfig, trackerConfigRef } from "@bsc/shared/server";
 import { getAdminDb } from "./firebase/admin";
 import { verifyPasscodeHash } from "./passcode";
-import { findRegisteredTrackerBySport } from "./sport-tracker-registry";
 
 export function configRef(sport: string) {
-  return getAdminDb().collection("trackerConfigs").doc(sport);
+  return trackerConfigRef(getAdminDb(), sport);
 }
 
 /** Private security doc (passcode hash); denied to clients in firestore.rules. */
@@ -19,42 +11,16 @@ export function securityRef(sport: string) {
   return configRef(sport).collection("private").doc("security");
 }
 
-/** True when this sport is a built-in module or a Firestore-registered tracker. */
 export async function isKnownSport(sport: string): Promise<boolean> {
-  if (isBuiltInSport(sport)) return true;
-  return !!(await findRegisteredTrackerBySport(sport));
+  return !!(await findRegisteredTrackerBySport(getAdminDb(), sport));
 }
 
-/** Read the sport config, lazily seeding from the matching container module. */
-export async function getOrSeedTrackerConfig(sport: string): Promise<TrackerConfig> {
-  const ref = configRef(sport);
-  const snap = await ref.get();
-  if (!snap.exists) {
-    const registered = await findRegisteredTrackerBySport(sport);
-    const containerType = registered?.containerType ?? (isBuiltInSport(sport) ? sport : null);
-    if (!containerType) throw new Error(`No tracker config for sport: ${sport}`);
-    const module = tryGetContainerModule(containerType);
-    if (!module?.canAutoSeed) {
-      throw new Error(`No tracker config for sport: ${sport}`);
-    }
-    const seeded = { ...module.defaultConfig(), sport };
-    await ref.set({ ...seeded, updatedAt: Timestamp.now().toDate().toISOString() });
-    return seeded;
-  }
+export function loadSettings(sport: string) {
+  return loadTrackerConfig(getAdminDb(), sport, { persist: true });
+}
 
-  const parsed = TrackerConfigSchema.parse(snap.data());
-  const { config, changed } = normalizeTrackerConfig(parsed);
-  if (changed) {
-    await ref.set(
-      {
-        stats: config.stats,
-        colors: config.colors,
-        updatedAt: Timestamp.now().toDate().toISOString(),
-      },
-      { merge: true }
-    );
-  }
-  return config;
+export async function getTrackerConfig(sport: string) {
+  return (await loadSettings(sport)).config;
 }
 
 const MAX_FAILED_ATTEMPTS = 5;

@@ -4,7 +4,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import {
   PlayoffBracketDocSchema,
   PlayoffConfigSchema,
-  StandingsConfigSchema,
+  findEngine,
   livePageTitle,
   registrationNavTitle,
 } from "@bsc/shared";
@@ -166,7 +166,10 @@ export async function PATCH(
   }
 
   if (body.standingsConfig !== undefined) {
-    const parsed = StandingsConfigSchema.safeParse(body.standingsConfig);
+    const stored = (await getAdminDb().collection("tournaments").doc(tournamentId).get()).data();
+    const { engine, error: engineError } = findEngine(stored?.engine);
+    if (!engine) return NextResponse.json({ error: engineError }, { status: 409 });
+    const parsed = engine.standings.configSchema.safeParse(body.standingsConfig);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid standingsConfig", details: parsed.error.flatten() },

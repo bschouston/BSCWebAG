@@ -108,24 +108,28 @@ export function ConfirmTypeDeleteDialog({
   );
 }
 
+const RESTORE = "You can restore this from Recently removed on the Schedule tab until the tournament is sealed";
+
 export function matchDeleteConsequences(): string[] {
   return [
-    "The match document will be removed",
-    "All recorded plays for this match will be deleted",
+    "The match and its recorded plays will be removed",
     "Any tracker locks for this match will be removed",
-    "Tracker activity logs for this match will be deleted",
     "Player and team stats will be rebuilt without this match",
+    RESTORE,
   ];
+}
+
+export function playoffMatchDeleteConsequences(): string[] {
+  return ["The match will be removed from the schedule", "Any tracker locks for this match will be removed"];
 }
 
 export function matchResetConsequences(): string[] {
   return [
     "The match stays on the schedule (teams, court, and time kept)",
-    "All recorded plays for this match will be deleted",
-    "Any tracker locks for this match will be removed",
-    "Tracker activity logs for this match will be deleted",
+    "Recorded plays and any tracker locks for this match will be removed",
     "Scores and status reset to a pristine UPCOMING match",
     "Player and team stats / standings will be rebuilt without this match's results",
+    RESTORE,
   ];
 }
 
@@ -134,20 +138,20 @@ export function matchResetAllConsequences(): string[] {
     "Every completed round-robin match will be wiped and returned to UPCOMING",
     "Playoff matches are not affected",
     "Matches with active tracker locks will be skipped",
-    "Plays, locks, and tracker activity for reset matches will be deleted",
+    "Plays and locks for reset matches will be removed",
     "Player and team stats / standings will be rebuilt once at the end",
+    RESTORE,
   ];
 }
 
 export function matchDeleteAllConsequences(): string[] {
   return [
-    "Every pool / round-robin match will be permanently removed from the schedule",
+    "Every pool / round-robin match will be removed from the schedule",
     "Playoff matches are not affected — delete playoffs first if a bracket is saved or published",
-    "All recorded plays for those matches will be deleted",
-    "Any tracker locks for those matches will be removed",
-    "Tracker activity logs for those matches will be deleted",
+    "Recorded plays and tracker locks for those matches will be removed",
     "Player and team stats / standings will be rebuilt once at the end",
     "Nothing is deleted if any match is in progress or still has an active tracker lock",
+    RESTORE,
   ];
 }
 
@@ -155,8 +159,9 @@ export function playoffsClearConsequences(): string[] {
   return [
     "The saved playoff bracket will be removed",
     "All published playoff schedule matches will be deleted",
-    "Plays, locks, and tracker activity for those matches will be deleted",
+    "Plays and locks for those matches will be removed",
     "Player and team stats will be rebuilt without those matches",
     "Reseed settings will reset to off (default)",
+    "You can restore the whole bracket and its champion from Recently removed on the Schedule tab until the tournament is sealed",
   ];
 }

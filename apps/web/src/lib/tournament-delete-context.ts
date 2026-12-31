@@ -1,4 +1,5 @@
 import { Timestamp } from "firebase-admin/firestore";
+import { isActiveLock } from "@bsc/shared/server";
 import type { Firestore } from "firebase-admin/firestore";
 import {
   buildMatchTeamIndex,
@@ -31,13 +32,6 @@ export type TournamentDeleteContext = {
   playoffTeamIds: Set<string>;
   teamsByDivision: Map<string, Set<string>>;
 };
-
-function isActiveLock(data: Record<string, unknown>, nowMs: number): boolean {
-  if (data.releasedAt) return false;
-  const expiresAt = data.expiresAt as Timestamp | undefined;
-  if (!expiresAt?.toMillis) return false;
-  return expiresAt.toMillis() > nowMs;
-}
 
 export async function loadTournamentDeleteContext(
   adminDb: Firestore,

@@ -3,7 +3,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { livePageTitle, registrationNavTitle } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
-import { getRegisteredTracker } from "@/lib/sport-tracker-registry";
+import { scoringFieldsForNewTournament, tournamentErrorResponse } from "@bsc/shared/server";
 import { registrationBelongsInTournament } from "@/lib/registration-status";
 import {
   buildTournamentPlayer,
@@ -59,14 +59,13 @@ export async function POST(req: NextRequest) {
   if (!statTrackerId) {
     return NextResponse.json({ error: "Choose a stat tracker." }, { status: 400 });
   }
-  const tracker = await getRegisteredTracker(statTrackerId);
-  if (!tracker) {
-    return NextResponse.json(
-      {
-        error: `Unknown or unregistered stat tracker: ${statTrackerId}. Create it in the tracker app under All trackers first.`,
-      },
-      { status: 400 }
-    );
+  let scoring: Awaited<ReturnType<typeof scoringFieldsForNewTournament>>;
+  try {
+    scoring = await scoringFieldsForNewTournament(adminDb, statTrackerId);
+  } catch (err) {
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
+    throw err;
   }
 
   const formId = typeof event?.registrationFormId === "string" ? event.registrationFormId.trim() : "";
@@ -125,8 +124,8 @@ export async function POST(req: NextRequest) {
       createdAt: now,
       updatedAt: now,
       createdBy: user.uid,
-      statTrackerId,
-      statTrackerVersion: tracker.version || "v1",
+      ...scoring.fields,
+      statTrackerVersion: scoring.tracker.version ?? null,
       eventId,
       playerProfile,
       publicLiveEnabled: tournamentStatus === "ACTIVE",

@@ -10,6 +10,8 @@ import {
   type ArchiveSummary,
   type TournamentArchive,
 } from "@bsc/shared/archive";
+import { isScoringSetupError } from "@bsc/shared";
+import { clearRemovedMatches } from "@bsc/shared/server";
 import { buildArchive, buildBackup, reviewArchive, type ArchiveOptions, type ArchiveReview } from "./build";
 import { loadArchiveSource } from "./source";
 import {
@@ -73,7 +75,12 @@ export async function getSealStatus(db: Firestore, id: string): Promise<SealStat
     };
   }
   if (!canSealTournament(t.data()!)) return { state: "unavailable", message: "Mark this tournament completed before sealing it." };
-  return { state: "review", review: reviewArchive((await loadArchiveSource(db, id))!) };
+  try {
+    return { state: "review", review: reviewArchive((await loadArchiveSource(db, id))!) };
+  } catch (err) {
+    if (isScoringSetupError(err)) return { state: "unavailable", message: err.message };
+    throw err;
+  }
 }
 
 /** Runs `fn` in a transaction only while this caller still holds the lease. */
@@ -223,6 +230,7 @@ export async function runCleanup(db: Firestore, id: string): Promise<CleanupStat
   let cleanup: CleanupState;
   try {
     await purgeStale(db, id);
+    await clearRemovedMatches(db, id);
     const t = tRef(db, id);
     const [players, priv] = await Promise.all([t.collection("players").get(), t.collection("playersPrivate").get()]);
     const privById = new Map(priv.docs.map((d) => [d.id, d.data()]));

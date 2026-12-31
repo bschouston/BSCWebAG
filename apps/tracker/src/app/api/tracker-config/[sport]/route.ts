@@ -3,6 +3,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
 import {
   SetRulesSchema,
+  engineSummary,
   StatCategorySchema,
   TrackerColorsSchema,
   TrackerLayoutSchema,
@@ -10,10 +11,11 @@ import {
   statKeyFromLabel,
   type TrackerStat,
 } from "@bsc/shared";
+import { tournamentErrorResponse } from "@bsc/shared/server";
 import { requireTrackerAdmin } from "../../../../lib/server-auth";
 import {
   configRef,
-  getOrSeedTrackerConfig,
+  loadSettings,
   isKnownSport,
   securityRef,
 } from "../../../../lib/tracker-config-server";
@@ -33,13 +35,15 @@ export async function GET(
   }
 
   try {
-    const [config, securitySnap] = await Promise.all([
-      getOrSeedTrackerConfig(sport),
+    const [{ config, engine, tracker }, securitySnap] = await Promise.all([
+      loadSettings(sport),
       securityRef(sport).get(),
     ]);
     const hasPasscode = !!(securitySnap.data() as any)?.hash;
-    return NextResponse.json({ config, hasPasscode });
+    return NextResponse.json({ config, hasPasscode, name: tracker.name, engine: engineSummary(engine) });
   } catch (err) {
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
     console.error("Tracker config read failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
@@ -83,7 +87,7 @@ export async function PUT(
   const body = parsed.data;
 
   try {
-    const current = await getOrSeedTrackerConfig(sport);
+    const { config: current, engine } = await loadSettings(sport);
     const updates: Record<string, unknown> = {};
 
     if (body.stats) {
@@ -195,9 +199,10 @@ export async function PUT(
     if (body.colors) updates.colors = body.colors;
     if (body.layout) updates.layout = body.layout;
     if (body.setRules) {
-      if (body.setRules.setsToWin > body.setRules.totalSets) {
+      const problem = engine.validateRules({ ...current, setRules: body.setRules });
+      if (problem) {
         return NextResponse.json(
-          { error: "setsToWin cannot exceed totalSets" },
+          { error: problem },
           { status: 400 }
         );
       }
@@ -212,9 +217,11 @@ export async function PUT(
     updates.updatedBy = user.uid;
     await configRef(sport).set(updates, { merge: true });
 
-    const config = await getOrSeedTrackerConfig(sport);
+    const { config } = await loadSettings(sport);
     return NextResponse.json({ config });
   } catch (err) {
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
     console.error("Tracker config update failed", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

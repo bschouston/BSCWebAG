@@ -1,7 +1,6 @@
 import { Timestamp } from "firebase-admin/firestore";
 import type { DocumentReference, Firestore } from "firebase-admin/firestore";
-import { getStatTracker, readStatTrackerId } from "@bsc/shared";
-import { rebuildTournamentAggregates } from "./tournament-stats-rebuild";
+import { findRegisteredTrackerBySport, rebuildTournamentAggregates } from "@bsc/shared/server";
 
 /** Purging rewrites every tournament of a sport, including archived ones. */
 export const STAT_PURGE_DISABLED: boolean = true;
@@ -16,14 +15,6 @@ export type StatImpact = {
   playerCount: number;
 };
 
-function sportFromTrackerId(statTrackerId: string): string {
-  try {
-    return getStatTracker(statTrackerId).sport;
-  } catch {
-    return statTrackerId.split(".")[0]?.trim() ?? "";
-  }
-}
-
 function playContainsStat(
   play: { entries?: { statKey: string; playerId?: string | null }[]; deleted?: boolean },
   statKey: string
@@ -33,16 +24,11 @@ function playContainsStat(
 }
 
 async function tournamentsForSport(adminDb: Firestore, sport: string) {
-  const snap = await adminDb.collection("tournaments").get();
-  return snap.docs.filter((doc) => {
-    const statTrackerId = readStatTrackerId(
-      (doc.data() as { statTrackerId?: string }).statTrackerId
-    );
-    if (!statTrackerId) return false;
-    return sportFromTrackerId(statTrackerId) === sport;
-  });
+  const tracker = await findRegisteredTrackerBySport(adminDb, sport);
+  if (!tracker) return [];
+  const snap = await adminDb.collection("tournaments").where("statTrackerId", "==", tracker.id).get();
+  return snap.docs;
 }
-
 /** Count non-deleted plays that reference a statKey across all tournaments for a sport. */
 export async function getStatImpact(
   adminDb: Firestore,

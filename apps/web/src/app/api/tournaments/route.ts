@@ -1,17 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import {
-  defaultStatPointWeightsForTracker,
-  isKnownStatTrackerId,
   livePageTitle,
   registrationNavTitle,
 } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin, verifyAuth } from "@/lib/auth/server-auth";
-import {
-  isRegisteredStatTrackerId,
-  weightsForRegisteredTracker,
-} from "@/lib/sport-tracker-registry";
+import { scoringFieldsForNewTournament, tournamentErrorResponse } from "@bsc/shared/server";
 
 export const dynamic = "force-dynamic";
 
@@ -155,25 +150,15 @@ export async function POST(req: NextRequest) {
     if (!statTrackerId) {
       return NextResponse.json({ error: "statTrackerId is required" }, { status: 400 });
     }
-    const registered = await isRegisteredStatTrackerId(statTrackerId);
-    if (!registered && !isKnownStatTrackerId(statTrackerId)) {
-      return NextResponse.json(
-        { error: `Unknown stat tracker: ${statTrackerId}. Create the sport tracker in the tracker app first.` },
-        { status: 400 }
-      );
-    }
+    const { fields } = await scoringFieldsForNewTournament(adminDb, statTrackerId);
 
     const now = Timestamp.now();
     const ref = adminDb.collection("tournaments").doc();
-    const weights = registered
-      ? await weightsForRegisteredTracker(statTrackerId)
-      : defaultStatPointWeightsForTracker(statTrackerId);
     await ref.set({
       name,
       status,
-      statTrackerId,
       statTrackerVersion: body?.statTrackerVersion ?? null,
-      statPointWeights: weights,
+      ...fields,
       publicLiveEnabled: status === "ACTIVE",
       publicIframeEmbedHtml: null,
       createdAt: now,
@@ -183,6 +168,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ id: ref.id });
   } catch (err) {
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
     console.error("Create tournament error", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

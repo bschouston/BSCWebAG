@@ -7,20 +7,17 @@ import {
   buildPlayoffTeamMetaFromSeeds,
   applyReseedIntentToStructure,
   colorForStatCategory,
-  filterTeamsForStandingsScope,
+  buildStandings,
+  findEngine,
   materializePlayoffStructure,
   normalizeTrackerConfig,
   playerHasLeaderboardActivity,
-  rankStandings,
   resolvePlayoffChampion,
   resolvePlayoffConfig,
-  resolveStandingsConfig,
-  sportFromStatTrackerId,
+  readStatTrackerId,
   trackerConfigLeaderboardColumns,
-  tryGetSportContainerBySport,
   type PlayoffBracketStructure,
   type PlayoffSeed,
-  type StandingsConfig,
   type StandingsScope,
   type TrackerStat,
 } from "@bsc/shared";
@@ -39,8 +36,6 @@ import {
   PUBLIC_TOURNAMENT_TAB_LABELS,
   type PublicTournamentTabId,
 } from "@/lib/public-tournament-tabs";
-
-const defaultPeriodsWonLabel = "Sets";
 
 type MatchDoc = {
   id: string;
@@ -77,16 +72,6 @@ function standingsScopeFromKey(key: StandingsScopeKey): StandingsScope {
   return { type: "division", divisionId: key };
 }
 
-type TeamStatsDoc = {
-  id: string;
-  wins?: number;
-  losses?: number;
-  setsWon?: number;
-  setsLost?: number;
-  pointsFor?: number;
-  pointsAgainst?: number;
-};
-
 type PlayerStatsDoc = {
   id: string;
   displayName?: string | null;
@@ -116,7 +101,6 @@ export function TournamentTabs({
   const [matches, setMatches] = useState<MatchDoc[] | null>(null);
   const [teams, setTeams] = useState<TeamDoc[]>([]);
   const [divisions, setDivisions] = useState<DivisionDoc[]>([]);
-  const [teamStats, setTeamStats] = useState<TeamStatsDoc[]>([]);
   const [playerStats, setPlayerStats] = useState<PlayerStatsDoc[]>([]);
   const [leaderboardColumns, setLeaderboardColumns] = useState<
     ReturnType<typeof trackerConfigLeaderboardColumns>
@@ -124,10 +108,19 @@ export function TournamentTabs({
   const [pointsColumnColor, setPointsColumnColor] = useState<string | undefined>(undefined);
   const [configStats, setConfigStats] = useState<TrackerStat[]>([]);
   const [sport, setSport] = useState<string>("");
-  const [periodsWonLabel, setPeriodsWonLabel] = useState(defaultPeriodsWonLabel);
-  const [standingsConfig, setStandingsConfig] = useState<StandingsConfig>(() =>
-    resolveStandingsConfig(undefined)
-  );
+  const [statTrackerId, setStatTrackerId] = useState("");
+  const [engineRef, setEngineRef] = useState<unknown>(null);
+  const [standingsConfig, setStandingsConfig] = useState<unknown>(null);
+  const scoring = useMemo(() => findEngine(engineRef), [engineRef]);
+
+  useEffect(() => {
+    setSport("");
+    if (!db || !statTrackerId) return;
+    return onSnapshot(doc(db, "sportTrackers", statTrackerId), (snap) => {
+      const value = snap.data()?.sport;
+      setSport(typeof value === "string" ? value : "");
+    });
+  }, [statTrackerId]);
   const [playoffStructure, setPlayoffStructure] = useState<PlayoffBracketStructure | null>(null);
   const [playoffSeeds, setPlayoffSeeds] = useState<PlayoffSeed[]>([]);
   const [playoffReseedRoundKeys, setPlayoffReseedRoundKeys] = useState<string[]>([]);
@@ -177,7 +170,8 @@ export function TournamentTabs({
     const unsubs = [
       onSnapshot(tournamentRef, (snap) => {
         const data = snap.data() as any;
-        setStandingsConfig(resolveStandingsConfig(data?.standingsConfig));
+        setStandingsConfig(data?.standingsConfig ?? null);
+        setEngineRef(data?.engine ?? null);
         const bracket = data?.playoffBracket;
         const structure = bracket?.structure;
         setPlayoffStructure(structure && typeof structure === "object" ? structure : null);
@@ -189,17 +183,7 @@ export function TournamentTabs({
         setChampionTeamId(
           typeof data?.championTeamId === "string" ? data.championTeamId : null
         );
-        const id = typeof data?.statTrackerId === "string" ? data.statTrackerId.trim() : "";
-        if (id) {
-          const sportId = sportFromStatTrackerId(id);
-          setSport(sportId);
-          const container = tryGetSportContainerBySport(sportId);
-          if (container) {
-            setPeriodsWonLabel(container.periodsWonLabel);
-          }
-        } else {
-          setSport("");
-        }
+        setStatTrackerId(readStatTrackerId(data?.statTrackerId) ?? "");
       }),
       onSnapshot(
         query(collection(tournamentRef, "matches"), orderBy("scheduledAt", "asc")),
@@ -212,11 +196,6 @@ export function TournamentTabs({
       onSnapshot(collection(tournamentRef, "divisions"), (snap) =>
         setDivisions(
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as DivisionDoc[]
-        )
-      ),
-      onSnapshot(collection(tournamentRef, "teamStats"), (snap) =>
-        setTeamStats(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as TeamStatsDoc[]
         )
       ),
       onSnapshot(collection(tournamentRef, "playerStats"), (snap) =>
@@ -271,33 +250,9 @@ export function TournamentTabs({
     const scope = showDivisionScopes
       ? standingsScopeFromKey(standingsScopeKey)
       : ({ type: "all" } as const);
-    const scopedTeams = filterTeamsForStandingsScope(
-      teams.map((t) => ({ id: t.id, name: t.name, divisionId: t.divisionId })),
-      scope
-    );
-    return rankStandings({
-      teams: scopedTeams.map((t) => ({ id: t.id, name: t.name })),
-      teamStats: teamStats.map((s) => ({
-        teamId: s.id,
-        wins: s.wins,
-        losses: s.losses,
-        setsWon: s.setsWon,
-        setsLost: s.setsLost,
-        pointsFor: s.pointsFor,
-        pointsAgainst: s.pointsAgainst,
-      })),
-      matches: (matches ?? []).map((m) => ({
-        id: m.id,
-        status: m.status,
-        teamAId: m.teamAId,
-        teamBId: m.teamBId,
-        scoreA: m.scoreA,
-        scoreB: m.scoreB,
-        winnerTeamId: m.winnerTeamId,
-      })),
-      config: standingsConfig,
-    });
-  }, [teams, teamStats, matches, standingsConfig, showDivisionScopes, standingsScopeKey]);
+    if (!scoring.engine) return [];
+    return buildStandings({ engine: engineRef, teams, matches: matches ?? [], config: standingsConfig, scope });
+  }, [teams, matches, standingsConfig, showDivisionScopes, standingsScopeKey, scoring, engineRef]);
 
   const standingsScopeButtons: { key: StandingsScopeKey; label: string }[] = [
     { key: "all", label: "All" },
@@ -487,7 +442,9 @@ export function TournamentTabs({
               ))}
             </div>
           ) : null}
-          {standings.length === 0 ? (
+          {!scoring.engine ? (
+            <EmptyState message="Standings aren't available for this tournament." />
+          ) : standings.length === 0 ? (
             <EmptyState message="Standings will appear once teams are added." />
           ) : (
             <div className="rounded-2xl border bg-card overflow-x-auto w-full">
@@ -499,23 +456,11 @@ export function TournamentTabs({
                     {showDivisionScopes && standingsScopeKey === "all" ? (
                       <th className="px-4 py-4 font-semibold">Division</th>
                     ) : null}
-                    <th className="px-4 py-4 font-semibold text-center">W</th>
-                    <th className="px-4 py-4 font-semibold text-center">L</th>
-                    <th
-                      className="px-4 py-4 font-semibold text-center"
-                      title="Wins in 2 sets (e.g. 2–0)"
-                    >
-                      W in 2
-                    </th>
-                    <th
-                      className="px-4 py-4 font-semibold text-center"
-                      title="Wins in 3 sets (e.g. 2–1)"
-                    >
-                      W in 3
-                    </th>
-                    <th className="px-4 py-4 font-semibold text-center">Tourney Pts</th>
-                    <th className="px-4 py-4 font-semibold text-center">{periodsWonLabel}</th>
-                    <th className="px-4 py-4 font-semibold text-center">Pts +/-</th>
+                    {scoring.engine.standings.publicColumns.map((c) => (
+                      <th key={c.key} className="px-4 py-4 font-semibold text-center" title={c.hint}>
+                        {c.label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -540,20 +485,11 @@ export function TournamentTabs({
                         {showDivisionScopes && standingsScopeKey === "all" ? (
                           <td className="px-4 py-4 text-muted-foreground">{divName}</td>
                         ) : null}
-                        <td className="px-4 py-4 text-center tabular-nums">{s.wins}</td>
-                        <td className="px-4 py-4 text-center tabular-nums">{s.losses}</td>
-                        <td className="px-4 py-4 text-center tabular-nums">{s.winsIn2Sets}</td>
-                        <td className="px-4 py-4 text-center tabular-nums">{s.winsIn3Sets}</td>
-                        <td className="px-4 py-4 text-center tabular-nums font-bold">
-                          {s.tournamentPoints}
-                        </td>
-                        <td className="px-4 py-4 text-center tabular-nums">
-                          {s.setsWon}–{s.setsLost}
-                        </td>
-                        <td className="px-4 py-4 text-center tabular-nums">
-                          {s.pointDifferential > 0 ? "+" : ""}
-                          {s.pointDifferential}
-                        </td>
+                        {scoring.engine.standings.publicColumns.map((c) => (
+                          <td key={c.key} className={cn("px-4 py-4 text-center tabular-nums", c.emphasis && "font-bold")}>
+                            {c.format(s)}
+                          </td>
+                        ))}
                       </tr>
                     );
                   })}

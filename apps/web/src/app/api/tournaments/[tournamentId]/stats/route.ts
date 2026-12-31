@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { MISSING_STAT_TRACKER_MESSAGE, readStatTrackerId } from "@bsc/shared";
+import { getRegisteredTracker } from "@bsc/shared/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
 
@@ -41,8 +42,11 @@ export async function GET(
       ? storedWeights
       : null;
 
+  const tracker = await getRegisteredTracker(adminDb, statTrackerId);
+
   return NextResponse.json({
     statTrackerId,
+    trackerSport: tracker?.sport ?? null,
     statPointWeights,
     playerStats: playerStatsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
     teamStats: teamStatsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),

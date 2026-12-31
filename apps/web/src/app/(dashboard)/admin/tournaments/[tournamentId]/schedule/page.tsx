@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getMatchDeleteBlockers, getMatchResetBlockers, getMatchEditBlockers, formatSetScores, isSavedPlayoffBracket } from "@bsc/shared";
+import { RecentlyRemovedMatches } from "@/components/admin/recently-removed-matches";
 import { ColorBadge } from "@/components/ui/color-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
@@ -220,8 +221,11 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
     }
   };
 
+  const [recoveryKey, setRecoveryKey] = useState(0);
+
   const load = async () => {
     setLoading(true);
+    setRecoveryKey((k) => k + 1);
     const headers = await authHeaders();
     const [teamsRes, divisionsRes, tRes] = await Promise.all([
       fetch(`/api/tournaments/${tournamentId}/teams`, { headers }),
@@ -1474,6 +1478,8 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
         </CardContent>
       </Card>
 
+      <RecentlyRemovedMatches tournamentId={tournamentId} refreshKey={recoveryKey} onRestored={load} />
+
       <ConfirmTypeDeleteDialog
         open={pendingDeleteMatch != null}
         onOpenChange={(open) => {
@@ -1482,17 +1488,18 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
         title="Delete this match?"
         description={
           pendingDeleteMatch
-            ? `Status: ${pendingDeleteMatch.status}. MatchID: ${pendingDeleteMatch.id}. This cannot be undone.`
-            : "This cannot be undone."
+            ? `Status: ${pendingDeleteMatch.status}. MatchID: ${pendingDeleteMatch.id}. You can restore it later.`
+            : "You can restore it later."
         }
         consequences={matchDeleteConsequences()}
         destructiveHint={
           pendingDeleteMatch &&
           (pendingDeleteMatch.status === "COMPLETED" || (pendingDeleteMatch.playSeq ?? 0) > 0)
-            ? "This match has recorded results or plays. Deleting it permanently removes those results and recalculates standings and player/team stats without this match."
+            ? "This match has recorded results or plays. Deleting it removes those results and recalculates standings and player/team stats without this match."
             : null
         }
         confirming={deletingId != null}
+        confirmLabel="Delete match"
         confirmingLabel="Deleting…"
         onConfirm={confirmRemoveMatch}
       />
@@ -1509,7 +1516,7 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
             : "The match stays on the schedule as UPCOMING."
         }
         consequences={matchResetConsequences()}
-        destructiveHint="Recorded results for this match will be wiped permanently. Standings and player/team stats will be rebuilt without this match's contribution."
+        destructiveHint="Recorded results for this match will be wiped. Standings and player/team stats will be rebuilt without this match's contribution."
         confirmWord="reset"
         confirmLabel="Reset match"
         confirmingLabel="Resetting…"
@@ -1525,7 +1532,7 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
         title="Reset all completed RR matches?"
         description={`${resettableCompletedCount} completed round-robin match(es) will be wiped back to UPCOMING. Playoffs are not affected.`}
         consequences={matchResetAllConsequences()}
-        destructiveHint="All recorded results for those matches will be wiped permanently and standings will be rebuilt."
+        destructiveHint="All recorded results for those matches will be wiped and standings will be rebuilt."
         confirmWord="reset"
         confirmLabel="Reset all completed"
         confirmingLabel="Resetting…"
@@ -1539,11 +1546,11 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
           if (!open && !deletingAll) setPendingDeleteAll(false);
         }}
         title="Delete all schedule matches?"
-        description={`${scheduleMatches.length} pool / round-robin match(es) will be permanently removed. Playoff matches are not affected.`}
+        description={`${scheduleMatches.length} pool / round-robin match(es) will be removed. Playoff matches are not affected.`}
         consequences={matchDeleteAllConsequences()}
         destructiveHint={
           deleteAllHasRecordedResults
-            ? "Some matches have recorded results or plays. Deleting them permanently removes those results and recalculates standings and player/team stats."
+            ? "Some matches have recorded results or plays. Deleting them removes those results and recalculates standings and player/team stats."
             : null
         }
         confirmWord="delete"

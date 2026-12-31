@@ -1,4 +1,5 @@
 import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
+import { tournamentErrorResponse } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "../../../../../../lib/firebase/admin";
 import { requireTrackerAdmin } from "../../../../../../lib/server-auth";
@@ -79,6 +80,8 @@ export async function POST(
       ...result,
     });
   } catch (err: unknown) {
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
     const message = err instanceof Error ? err.message : "Failed to simulate matches";
     const status = message === "Tournament not found" ? 404 : 500;
     console.error("Simulate all matches error:", err);

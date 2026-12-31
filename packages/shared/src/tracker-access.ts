@@ -19,7 +19,10 @@ export type TrackerAuditAction =
   | "match_simulate"
   | "match_simulate_all"
   | "unlock"
-  | "relock";
+  | "relock"
+  | "match_reset"
+  | "match_delete"
+  | "match_restore";
 
 export const TRACKER_AUDIT_ACTION_LABELS: Record<TrackerAuditAction, string> = {
   login: "Login",
@@ -34,4 +37,7 @@ export const TRACKER_AUDIT_ACTION_LABELS: Record<TrackerAuditAction, string> = {
   match_simulate_all: "Simulated all matches",
   unlock: "Unlocked edit",
   relock: "Re-locked edit",
+  match_reset: "Match reset",
+  match_delete: "Matches deleted",
+  match_restore: "Matches restored",
 };

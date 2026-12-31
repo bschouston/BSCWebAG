@@ -1,4 +1,5 @@
 import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
+import { clearRemovedMatches, countRemovedMatches } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
 import {
   FieldValue,
@@ -142,6 +143,9 @@ export async function POST(
         tournamentRef.collection(name)
       );
     }
+
+    deletedCounts.matchRecovery = await countRemovedMatches(adminDb, tournamentId);
+    await clearRemovedMatches(adminDb, tournamentId);
 
     await tournamentRef.delete();
 

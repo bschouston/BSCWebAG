@@ -3,7 +3,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it } from "vitest";
-import { call, db, dump, load, resetData, seedTournament, signIn, signInAll } from "./harness";
+import { call, db, dump, load, resetData, seedTournament, seedTracker, signIn, signInAll } from "./harness";
 
 let tokens: Awaited<ReturnType<typeof signInAll>>;
 let admin: string;
@@ -40,8 +40,7 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("lifecycle and archive", () => {
     member = await signIn("member", { role: "MEMBER" });
     seal = await load("apps/web/src/lib/archive/seal.ts");
     storage = await load("apps/web/src/lib/archive/storage.ts");
-    const config = (await load("packages/shared/src/index.ts")).defaultVolleyballTrackerConfig();
-    await db.doc("trackerConfigs/volleyball").set(config);
+    await seedTracker();
     const { ref } = await seedTournament("cup", "DRAFT");
     await ref.update({ publicLiveEnabled: false, startDate: "2027-01-15T14:00:00.000Z" });
     await ref.collection("players").doc("p01").update({ email: "p01@example.com", dateOfBirth: "01/15/1995", photoUrl: "https://img.test/a.jpg" });
@@ -82,6 +81,8 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("lifecycle and archive", () => {
     expect((await call("web", "POST", "admin/tournaments/[tournamentId]/sync-registrations", { token: admin, params })).status).toBe(409);
     expect((await call("web", "PATCH", "tournaments/[tournamentId]/teams/[teamId]", { token: admin, params: { ...params, teamId: "ta" }, body: { name: "Team Alpha" } })).status).toBe(200);
     expect((await call("web", "POST", "tournaments/[tournamentId]/stats/rebuild", { token: admin, params })).status).toBe(200);
+    await db.doc("tournaments/cup/matchRecovery/r1").set({ kind: "reset" });
+    await db.doc("tournaments/cup/matchRecovery/r1/chunks/c1").set({ plays: [] });
   });
 
   it("restricts sealing to super admins", async () => {
@@ -132,6 +133,7 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("lifecycle and archive", () => {
   });
 
   it("cleans up player copies and can retry", async () => {
+    expect(await dump("tournaments/cup/matchRecovery/r1")).toEqual({});
     const p = (await db.doc("tournaments/cup/players/p01").get()).data()!;
     expect(p.email ?? p.dateOfBirth ?? p.photoUrl).toBeUndefined();
     expect((await db.doc("tournaments/cup/playersPrivate/p01").get()).data()).toMatchObject({ email: "p01@example.com", dateOfBirth: "01/15/1995" });

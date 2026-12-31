@@ -8,7 +8,7 @@ import type { StatOutcome } from "./stat-keys";
  * and set rules. Both the tracker capture UI and the web leaderboards read
  * from it; edits happen in the tracker settings page.
  *
- * Sport-specific seeds (e.g. volleyball) live in sport-containers/*.
+ * Starting values for each sport live in sport-containers/*.
  */
 
 /**
@@ -83,7 +83,8 @@ export const TrackerConfigSchema = z.object({
   stats: z.array(TrackerStatSchema),
   colors: TrackerColorsSchema,
   layout: TrackerLayoutSchema,
-  setRules: SetRulesSchema,
+  /** Validated by the scoring engine that uses it. */
+  setRules: SetRulesSchema.optional(),
   updatedAt: z.string().optional(),
   updatedBy: z.string().optional(),
 });
@@ -100,14 +101,6 @@ export const DEFAULT_TRACKER_COLORS: TrackerColors = {
 export const DEFAULT_TRACKER_LAYOUT: TrackerLayout = {
   playerGridColumns: 3,
   playerLayout: "grid",
-};
-
-export const DEFAULT_SET_RULES: SetRules = {
-  totalSets: 3,
-  setsToWin: 2,
-  pointsToWinSet: 25,
-  pointsToWinDecidingSet: 15,
-  winBy: 2,
 };
 
 export function categoryToOutcome(category: StatCategory): StatOutcome {
@@ -136,115 +129,19 @@ export function aggregateFieldFromKey(key: string): string {
   return `${camel}Count`;
 }
 
-/**
- * Rally scores are manual — strip auto-scoring categories and retire opponent_error.
- * Returns { config, changed } so callers can persist when changed.
- */
-export function applyManualScoringPolicy(config: TrackerConfig): {
+/** Keep leaderboard visibility in sync with "Show in tracker". */
+export function normalizeTrackerConfig(config: TrackerConfig): {
   config: TrackerConfig;
   changed: boolean;
 } {
   let changed = false;
   const stats = config.stats.map((s) => {
-    if (s.key === "opponent_error") {
-      if (s.enabled) changed = true;
-      return { ...s, enabled: false };
-    }
-    if (s.category === "positive_scoring") {
-      changed = true;
-      return { ...s, category: "positive" as StatCategory };
-    }
-    if (s.category === "negative_scoring") {
-      changed = true;
-      return { ...s, category: "negative" as StatCategory };
-    }
-    return s;
-  });
-  return { config: changed ? { ...config, stats } : config, changed };
-}
-
-const POSITIVE_POINTS_STAT_KEYS = new Set(["serve_ace", "attack_kill", "block_point", "dump"]);
-
-/**
- * Ensure volleyball configs have the positive_points category wired for Ace/Kill/Block/Dump.
- * Safe to run on every load; returns { config, changed }.
- */
-export function ensureVolleyballPositivePointsDefaults(config: TrackerConfig): {
-  config: TrackerConfig;
-  changed: boolean;
-} {
-  if (config.sport !== "volleyball") return { config, changed: false };
-
-  let changed = false;
-  const colors: TrackerColors = {
-    ...DEFAULT_TRACKER_COLORS,
-    ...config.colors,
-    positive_points: config.colors.positive_points || DEFAULT_TRACKER_COLORS.positive_points,
-  };
-  if (config.colors.positive_points !== colors.positive_points) changed = true;
-
-  let stats = config.stats.map((s) => {
-    if (POSITIVE_POINTS_STAT_KEYS.has(s.key) && s.category !== "positive_points") {
-      changed = true;
-      return { ...s, category: "positive_points" as StatCategory };
-    }
-    return s;
-  });
-
-  if (!stats.some((s) => s.key === "dump")) {
-    const block = stats.find((s) => s.key === "block_point");
-    const insertAt = block ? (block.order ?? 0) + 1 : stats.length;
-    stats = [
-      ...stats.map((s) =>
-        (s.order ?? 0) >= insertAt ? { ...s, order: (s.order ?? 0) + 1 } : s
-      ),
-      {
-        key: "dump",
-        label: "Dump",
-        shortLabel: "Dump",
-        category: "positive_points" as StatCategory,
-        points: 2,
-        showInTracker: true,
-        showInLeaderboard: true,
-        requiresPlayer: true,
-        aggregateField: "dumps",
-        enabled: true,
-        order: insertAt,
-      },
-    ];
-    changed = true;
-  }
-
-  return {
-    config: changed ? { ...config, colors, stats } : { ...config, colors },
-    changed,
-  };
-}
-
-/** Apply manual-scoring policy then volleyball positive-points defaults. */
-export function normalizeTrackerConfig(config: TrackerConfig): {
-  config: TrackerConfig;
-  changed: boolean;
-} {
-  const manual = applyManualScoringPolicy(config);
-  const volleyball = ensureVolleyballPositivePointsDefaults(manual.config);
-  let changed = manual.changed || volleyball.changed;
-  let next = volleyball.config;
-
-  // Keep leaderboard visibility in sync with "Show in tracker".
-  let statsChanged = false;
-  const stats = next.stats.map((s) => {
     const show = s.showInTracker !== false;
     if (s.showInLeaderboard === show) return s;
-    statsChanged = true;
+    changed = true;
     return { ...s, showInLeaderboard: show };
   });
-  if (statsChanged) {
-    next = { ...next, stats };
-    changed = true;
-  }
-
-  return { config: next, changed };
+  return { config: changed ? { ...config, stats } : config, changed };
 }
 
 /** Enabled stats visible on the capture page (settings toggle, default on). */
@@ -405,7 +302,7 @@ export function trackerConfigAggregateFields(
 }
 
 /**
- * Config-driven equivalent of derivePointTo: resolve the rally outcome for a
+ * Resolve the score outcome for a
  * play from stat categories. Throws when entries mix for/against outcomes.
  */
 export function derivePointToFromConfig(
@@ -428,19 +325,3 @@ export function derivePointToFromConfig(
   return outcomes.has("point_for") ? recordingTeam : other;
 }
 
-/**
- * True when a live set score qualifies as set point reached under the rules
- * (target points and win-by margin), used for the auto "End set?" prompt.
- */
-export function isSetComplete(
-  a: number,
-  b: number,
-  setNumber: number,
-  rules: SetRules
-): boolean {
-  const target =
-    setNumber >= rules.totalSets ? rules.pointsToWinDecidingSet : rules.pointsToWinSet;
-  const hi = Math.max(a, b);
-  const diff = Math.abs(a - b);
-  return hi >= target && diff >= rules.winBy;
-}

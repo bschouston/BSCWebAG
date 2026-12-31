@@ -7,7 +7,6 @@ import {
   playerHasLeaderboardActivity,
   MISSING_STAT_TRACKER_MESSAGE,
   readStatTrackerId,
-  sportFromStatTrackerId,
   trackerConfigLeaderboardColumns,
   type TrackerConfig,
 } from "@bsc/shared";
@@ -50,6 +49,8 @@ type PlayRow = {
   setNumber: number;
   entries: { playerId: string | null; statKey: string }[];
   pointTo: "A" | "B" | null;
+  kind?: string;
+  delta?: number;
   deleted: boolean;
   createdAt?: string | null;
 };
@@ -102,12 +103,15 @@ export default function StatsPage({ params }: { params: Promise<{ tournamentId: 
     setPlayers(data.players ?? []);
     setMatches(data.matches ?? []);
 
-    const sportId = sportFromStatTrackerId(trackerId);
-    const cfgRes = await fetch(`/api/tracker-config/${sportId}`, { headers });
-    if (cfgRes.ok) {
-      const cfgData = await cfgRes.json();
-      setConfig(cfgData.config as TrackerConfig);
+    if (!data.trackerSport) {
+      setTrackerMessage(`Tracker "${trackerId}" is not registered.`);
+      setLoading(false);
+      return;
     }
+    const cfgRes = await fetch(`/api/tracker-config/${data.trackerSport}`, { headers });
+    const cfgData = await cfgRes.json().catch(() => ({}));
+    if (cfgRes.ok) setConfig(cfgData.config as TrackerConfig);
+    else setTrackerMessage(cfgData?.error ?? "Tracker settings could not be loaded.");
     setLoading(false);
   };
 
@@ -194,7 +198,15 @@ export default function StatsPage({ params }: { params: Promise<{ tournamentId: 
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) window.alert(data?.error ?? "Rebuild failed");
-    else window.alert(`Rebuilt stats for ${data.playersUpdated} players (${data.playsScanned} plays).`);
+    else {
+      const undecided: { label: string }[] = data.undecidedMatches ?? [];
+      window.alert(
+        `Rebuilt stats for ${data.playersUpdated} players (${data.playsScanned} plays).` +
+          (undecided.length
+            ? `\n\nThese finished matches have no winner, so neither team got a win or loss:\n${undecided.map((m) => m.label).join("\n")}`
+            : "")
+      );
+    }
     await load();
     setRebuilding(false);
   };
@@ -378,7 +390,7 @@ export default function StatsPage({ params }: { params: Promise<{ tournamentId: 
                     {play.deleted && <span className="ml-2 text-xs text-destructive">(deleted)</span>}
                   </span>
                   {play.pointTo && (
-                    <span className="text-xs font-semibold tabular-nums">+1 {play.pointTo}</span>
+                    <span className="text-xs font-semibold tabular-nums">{play.kind === "score_adjust" && (play.delta ?? 1) < 0 ? `−${Math.abs(play.delta!)}` : `+${play.delta ?? 1}`} {play.pointTo}</span>
                   )}
                   <Button
                     variant="outline"

@@ -105,12 +105,17 @@ export async function dump(root?: string, withVersions = false): Promise<Record<
 
 export const TEAMS = ["ta", "tb", "tc", "td"];
 
+export async function seedTracker() {
+  const { registerBuiltInTrackers } = await load("packages/shared/src/server.ts");
+  await registerBuiltInTrackers(db);
+}
+
 export async function seedTournament(id: string, status = "ACTIVE") {
   const eventId = `ev-${id}`;
   const t = db.doc(`tournaments/${id}`);
   const batch = db.batch();
   batch.set(db.doc(`events/${eventId}`), { title: `Event ${id}`, tournamentId: id });
-  batch.set(t, { name: `Cup ${id}`, status, statTrackerId: "volleyball.v1", eventId, publicLiveEnabled: true, createdAt: Timestamp.fromMillis(1_700_000_000_000) });
+  batch.set(t, { name: `Cup ${id}`, status, statTrackerId: "volleyball.v1", engine: { id: "sets", version: 1 }, eventId, publicLiveEnabled: true, createdAt: Timestamp.fromMillis(1_700_000_000_000) });
   batch.set(t.collection("divisions").doc("d1"), { name: "Open", color: "#1a3556" });
   batch.set(t.collection("divisions").doc("d2"), { name: "Spare", color: "#1a3556" });
   TEAMS.forEach((team, i) => {

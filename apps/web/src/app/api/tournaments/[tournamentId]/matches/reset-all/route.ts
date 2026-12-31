@@ -3,10 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getMatchResetBlockers } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
-import {
-  rebuildTournamentAggregates,
-  resetTournamentMatch,
-} from "@/lib/tournament-stats-rebuild";
+import { removeMatches, tournamentErrorResponse } from "@bsc/shared/server";
 import {
   countActiveLocksForMatch,
   isTournamentPlayoffsActive,
@@ -18,7 +15,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ tournamentId: string }> }
 ) {
-  const { error } = await requireAdmin(req);
+  const { error, user } = await requireAdmin(req);
   if (error) return error;
 
   try {
@@ -85,14 +82,7 @@ export async function POST(
       });
     }
 
-    let playsDeleted = 0;
-    for (const matchId of toReset) {
-      const result = await resetTournamentMatch(adminDb, tournamentId, matchId, {
-        rebuild: false,
-      });
-      playsDeleted += result.playsDeleted;
-    }
-    await rebuildTournamentAggregates(adminDb, tournamentId);
+    const { playsDeleted } = await removeMatches(adminDb, tournamentId, "reset_all", toReset, user);
 
     return NextResponse.json({
       ok: true,
@@ -102,6 +92,8 @@ export async function POST(
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to reset matches";
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
     console.error("Reset all matches error:", err);
     return NextResponse.json({ error: message }, { status: 500 });
   }

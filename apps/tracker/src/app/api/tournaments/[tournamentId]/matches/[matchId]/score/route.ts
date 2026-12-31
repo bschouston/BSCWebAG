@@ -1,15 +1,11 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
+import { checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
 import { TeamKeySchema } from "@bsc/shared";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
 import { requireTracker } from "../../../../../../../lib/server-auth";
-import {
-  getActiveUnlock,
-  unlockCoversSet,
-} from "../../../../../../../lib/match-edit";
-import { computeDerivedScoreUpdates } from "../../../../../../../lib/match-scoring-server";
 import { logTrackerMatchAction } from "../../../../../../../lib/tracker-audit";
 
 export const dynamic = "force-dynamic";
@@ -44,10 +40,20 @@ export async function POST(
 
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   const matchRef = tournamentRef.collection("matches").doc(matchId);
-  const lockRef = tournamentRef.collection("locks").doc(`${matchId}_${teamKey}`);
+  const lockRef = teamLockRef(tournamentRef, matchId, teamKey);
   const now = Timestamp.now();
 
   try {
+  let ctx: ScoringContext;
+  try {
+    ctx = await loadScoringContext(adminDb, tournamentId, "capture");
+  } catch (err) {
+    const res = scoringErrorResponse(err);
+    if (res) return res;
+    throw err;
+  }
+  const { engine, statsByKey } = ctx;
+
     const result = await adminDb.runTransaction(async (t) => {
       const [lockSnap, matchSnap] = await Promise.all([
         t.get(lockRef), t.get(matchRef),
@@ -60,48 +66,12 @@ export async function POST(
         return { status: 409 as const, error: "Match has not started" };
       }
 
-      const currentSet = match.currentSet ?? 1;
-      const targetSet = parsed.data.setNumber ?? currentSet;
-      const editingLockedScope =
-        match.status === "COMPLETED" || targetSet !== currentSet;
+      const targetSet = parsed.data.setNumber ?? engine.currentPeriod(match);
+      const denied = checkPeriodAccess(engine, match, targetSet, lockSnap, user.uid, now.toMillis());
+      if (denied) return denied;
 
-      if (editingLockedScope) {
-        const unlock = getActiveUnlock(match);
-        if (!unlockCoversSet(unlock, targetSet)) {
-          return {
-            status: 423 as const,
-            error: "This set is locked. Enter the passcode to unlock editing.",
-          };
-        }
-        if (targetSet > (match.setScores?.length ?? 0)) {
-          return { status: 400 as const, error: "Set has not been played" };
-        }
-      } else {
-        const lock = lockSnap.data() as any;
-        const lockExpiresMs = (lock?.expiresAt as Timestamp | undefined)?.toMillis?.() ?? 0;
-        if (
-          !lockSnap.exists ||
-          lock?.ownerUid !== user.uid ||
-          lock?.releasedAt ||
-          lockExpiresMs <= now.toMillis()
-        ) {
-          return { status: 423 as const, error: "You no longer hold the lock for this team" };
-        }
-      }
-
-      const oldSetScores: { a: number; b: number }[] =
-        Array.isArray(match.setScores) && match.setScores.length > 0
-          ? match.setScores.map((s: any) => ({ a: s?.a ?? 0, b: s?.b ?? 0 }))
-          : [{ a: 0, b: 0 }];
-      const setScores = oldSetScores.map((s) => ({ ...s }));
-
-      const idx = Math.min(targetSet - 1, setScores.length - 1);
-      const field = teamKey === "A" ? "a" : "b";
-      const next = setScores[idx][field] + delta;
-      if (next < 0) {
-        return { status: 400 as const, error: "Score cannot go below zero" };
-      }
-      setScores[idx][field] = next;
+      const change = engine.adjustScore(match, { period: targetSet, side: teamKey, delta });
+      if (!change.ok) return { status: change.status, error: change.error };
 
       const seq = (match.playSeq ?? 0) + 1;
       const playRef = matchRef.collection("plays").doc();
@@ -118,57 +88,13 @@ export async function POST(
         deleted: false,
       });
 
-      const matchUpdates: Record<string, unknown> = {
-        setScores,
-        lastPlayAt: now,
-        playSeq: seq,
-      };
-
-      if (editingLockedScope) {
-        const derived = computeDerivedScoreUpdates({
-          status: match.status,
-          currentSet,
-          oldSetScores,
-          newSetScores: setScores,
-          teamAId: match.teamAId,
-          teamBId: match.teamBId,
-          oldWinnerTeamId: match.winnerTeamId ?? null,
-        });
-        Object.assign(matchUpdates, derived.matchUpdates);
-        for (const [teamId, fields] of Object.entries(derived.teamStatDeltas)) {
-          const inc: Record<string, unknown> = { teamId };
-          for (const [f, by] of Object.entries(fields)) {
-            inc[f] = FieldValue.increment(by);
-          }
-          t.set(tournamentRef.collection("teamStats").doc(teamId), inc, { merge: true });
-        }
-      }
-
-      t.update(matchRef, matchUpdates);
-
-      const scoringTeamId = teamKey === "A" ? match.teamAId : match.teamBId;
-      const concedingTeamId = teamKey === "A" ? match.teamBId : match.teamAId;
-      t.set(
-        tournamentRef.collection("teamStats").doc(scoringTeamId),
-        {
-          teamId: scoringTeamId,
-          pointsFor: FieldValue.increment(delta),
-        },
-        { merge: true }
-      );
-      t.set(
-        tournamentRef.collection("teamStats").doc(concedingTeamId),
-        {
-          teamId: concedingTeamId,
-          pointsAgainst: FieldValue.increment(delta),
-        },
-        { merge: true }
-      );
+      t.update(matchRef, { ...change.updates, lastPlayAt: now, playSeq: seq });
+      writeTeamTotalsChange(t, tournamentRef, engine, match, change.next);
 
       return {
         status: 200 as const,
-        setScores,
-        points: setScores[idx][field],
+        setScores: engine.periods(change.next),
+        points: change.points,
         playId: playRef.id,
         seq,
       };

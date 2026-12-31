@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getMatchDeleteBlockers } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
-import { deleteUpcomingMatchesBulk } from "@/lib/tournament-stats-rebuild";
+import { removeMatches, tournamentErrorResponse } from "@bsc/shared/server";
 import {
   countActiveLocksForMatch,
   isTournamentPlayoffsActive,
@@ -20,7 +20,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ tournamentId: string }> }
 ) {
-  const { error } = await requireAdmin(req);
+  const { error, user } = await requireAdmin(req);
   if (error) return error;
 
   try {
@@ -94,16 +94,13 @@ export async function POST(
     }
 
     const matchIds = scheduleMatches.map((d) => d.id);
-    const { matchesDeleted } = await deleteUpcomingMatchesBulk(
-      adminDb,
-      tournamentId,
-      matchIds,
-      { rebuild: true }
-    );
+    const { count: matchesDeleted } = await removeMatches(adminDb, tournamentId, "delete_all", matchIds, user);
 
     return NextResponse.json({ ok: true, deletedCount: matchesDeleted });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to delete schedule matches";
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
     console.error("Delete all schedule matches error:", err);
     return NextResponse.json({ error: message }, { status: 500 });
   }

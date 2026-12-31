@@ -2,17 +2,18 @@
 
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  DEFAULT_STANDINGS_CONFIG,
-  STANDINGS_CRITERION_LABELS,
-  filterTeamsForStandingsScope,
+  buildStandings,
+  engineRefOf,
+  formatStandingsValue,
   isSavedPlayoffBracket,
+  requireEngine,
+  type EngineMatch,
+  type ScoringEngine,
   type StandingsConfig,
   type StandingsCriterionId,
   type StandingsPoints,
   type StandingsRow,
   type StandingsScope,
-  rankStandings,
-  resolveStandingsConfig,
 } from "@bsc/shared";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -24,25 +25,7 @@ import { cn } from "@/lib/utils";
 
 type TeamRow = { id: string; name: string; divisionId?: string | null };
 type DivisionRow = { id: string; name: string };
-type TeamStatsRow = {
-  id: string;
-  wins?: number;
-  losses?: number;
-  setsWon?: number;
-  setsLost?: number;
-  pointsFor?: number;
-  pointsAgainst?: number;
-};
-type MatchRow = {
-  id: string;
-  status: string;
-  teamAId: string;
-  teamBId: string;
-  scoreA?: number;
-  scoreB?: number;
-  winnerTeamId?: string | null;
-  phase?: string;
-};
+type MatchRow = EngineMatch & { id: string };
 
 type ScopeKey = "all" | "unassigned" | string;
 
@@ -72,15 +55,13 @@ export default function StandingsConfigPage({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [points, setPoints] = useState<StandingsPoints>({ ...DEFAULT_STANDINGS_CONFIG.points });
-  const [sortCriteria, setSortCriteria] = useState<StandingsCriterionId[]>([
-    ...DEFAULT_STANDINGS_CONFIG.sortCriteria,
-  ]);
+  const [engine, setEngine] = useState<ScoringEngine | null>(null);
+  const [points, setPoints] = useState<StandingsPoints>({});
+  const [sortCriteria, setSortCriteria] = useState<StandingsCriterionId[]>([]);
   const [manualOrder, setManualOrder] = useState<string[] | null>(null);
 
   const [teams, setTeams] = useState<TeamRow[]>([]);
   const [divisions, setDivisions] = useState<DivisionRow[]>([]);
-  const [teamStats, setTeamStats] = useState<TeamStatsRow[]>([]);
   const [matches, setMatches] = useState<MatchRow[]>([]);
   const [scopeKey, setScopeKey] = useState<ScopeKey>("all");
   const [playoffsLocked, setPlayoffsLocked] = useState(false);
@@ -107,7 +88,9 @@ export default function StandingsConfigPage({
       if (!statsRes.ok) throw new Error(statsData?.error ?? "Failed to load stats");
       if (!divRes.ok) throw new Error(divData?.error ?? "Failed to load divisions");
 
-      const cfg = resolveStandingsConfig(tData?.tournament?.standingsConfig);
+      const found = requireEngine(tData?.tournament?.engine);
+      setEngine(found);
+      const cfg = found.standings.resolveConfig(tData?.tournament?.standingsConfig);
       setPoints({ ...cfg.points });
       setSortCriteria([...cfg.sortCriteria]);
       setManualOrder(cfg.manualOrder ? [...cfg.manualOrder] : null);
@@ -125,12 +108,6 @@ export default function StandingsConfigPage({
         (divData.divisions ?? []).map((d: { id: string; name?: string }) => ({
           id: d.id,
           name: d.name ?? d.id,
-        }))
-      );
-      setTeamStats(
-        (statsData.teamStats ?? []).map((s: TeamStatsRow & { id: string }) => ({
-          ...s,
-          id: s.id,
         }))
       );
       const loadedMatches = (statsData.matches ?? []) as MatchRow[];
@@ -178,38 +155,15 @@ export default function StandingsConfigPage({
 
   const previewRows: StandingsRow[] = useMemo(() => {
     const scope = showDivisionScopes ? scopeFromKey(scopeKey) : { type: "all" as const };
-    const scopedTeams = filterTeamsForStandingsScope(teams, scope);
-    const configForPreview: StandingsConfig = {
-      points,
-      sortCriteria,
-      // Manual order only applies in All scope (global list).
-      manualOrder: canReorder ? manualOrder : null,
-    };
-    return rankStandings({
-      teams: scopedTeams.map((t) => ({ id: t.id, name: t.name })),
-      teamStats: teamStats.map((s) => ({
-        teamId: s.id,
-        wins: s.wins,
-        losses: s.losses,
-        setsWon: s.setsWon,
-        setsLost: s.setsLost,
-        pointsFor: s.pointsFor,
-        pointsAgainst: s.pointsAgainst,
-      })),
+    if (!engine) return [];
+    return buildStandings({
+      engine: engineRefOf(engine),
+      teams,
       matches,
-      config: configForPreview,
+      config: { points, sortCriteria, manualOrder },
+      scope,
     });
-  }, [
-    teams,
-    teamStats,
-    matches,
-    points,
-    sortCriteria,
-    manualOrder,
-    showDivisionScopes,
-    scopeKey,
-    canReorder,
-  ]);
+  }, [engine, teams, matches, points, sortCriteria, manualOrder, showDivisionScopes, scopeKey]);
 
   const setPointField = (key: keyof StandingsPoints, raw: string) => {
     const value = Number(raw);
@@ -276,8 +230,15 @@ export default function StandingsConfigPage({
     ...(hasUnassigned ? [{ key: "unassigned" as const, label: "Unassigned" }] : []),
   ];
 
+  if (!engine && !loading && error) {
+    return <p className="text-sm text-destructive">{error}</p>;
+  }
+
   return (
     <div className="space-y-4 max-w-4xl">
+      <p className="text-sm text-foreground rounded-md border bg-muted/40 px-3 py-2">
+        Standings count pool play only, including cross-division games. Playoff matches don&apos;t change this table.
+      </p>
       {playoffsLocked && !loading ? (
         <p className="text-sm text-amber-800 dark:text-amber-300 rounded-md border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-2">
           Standings are locked because playoffs are active (seeding uses this order). Delete
@@ -290,8 +251,7 @@ export default function StandingsConfigPage({
             <div>
               <CardTitle>Tournament points</CardTitle>
               <CardDescription>
-                Points awarded from completed matches (no ties). Win/loss in 2 sets is a 2–0
-                result; win/loss in 3 sets is 2–1. Save to apply the scheme to public standings
+                {engine?.standings.pointsHelp} Save to apply the scheme to public standings
                 (preview below updates as you edit).
               </CardDescription>
             </div>
@@ -310,14 +270,7 @@ export default function StandingsConfigPage({
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {(
-                [
-                  ["winIn2Sets", "Win in 2 sets"],
-                  ["winIn3Sets", "Win in 3 sets"],
-                  ["lossIn2Sets", "Loss in 2 sets"],
-                  ["lossIn3Sets", "Loss in 3 sets"],
-                ] as const
-              ).map(([key, label]) => (
+              {(engine?.standings.pointFields ?? []).map(({ key, label }) => (
                 <div key={key} className="space-y-1">
                   <Label htmlFor={`pts-${key}`}>{label}</Label>
                   <Input
@@ -366,7 +319,7 @@ export default function StandingsConfigPage({
                 >
                   <div className="text-sm font-medium">
                     <span className="text-muted-foreground tabular-nums mr-2">{index + 1}.</span>
-                    {STANDINGS_CRITERION_LABELS[id]}
+                    {engine?.standings.criteria.find((c) => c.id === id)?.label ?? id}
                   </div>
                   <div className="flex items-center gap-1">
                     <Button
@@ -403,11 +356,11 @@ export default function StandingsConfigPage({
             <div>
               <CardTitle>Standings preview</CardTitle>
               <CardDescription>
-                Live preview from current matches and stats. Reorder teams to publish a custom
+                Live preview from pool play results. Reorder teams to publish a custom
                 order; changing points or criteria clears a custom order.
                 {manualOrder ? (
                   <span className="block mt-1 text-amber-700 dark:text-amber-400 font-medium">
-                    Custom order active — will be used on the public standings page when saved.
+                    Custom order active — used everywhere, including division views, when saved.
                   </span>
                 ) : null}
                 {showDivisionScopes && !canReorder ? (
@@ -470,17 +423,11 @@ export default function StandingsConfigPage({
                     ) : null}
                     <th className="px-3 py-2 font-medium">#</th>
                     <th className="px-3 py-2 font-medium">Team</th>
-                    <th className="px-3 py-2 font-medium text-center">W</th>
-                    <th className="px-3 py-2 font-medium text-center">L</th>
-                    <th className="px-3 py-2 font-medium text-center" title="Wins in 2 sets (e.g. 2–0)">
-                      W in 2
-                    </th>
-                    <th className="px-3 py-2 font-medium text-center" title="Wins in 3 sets (e.g. 2–1)">
-                      W in 3
-                    </th>
-                    <th className="px-3 py-2 font-medium text-center">Tourney Pts</th>
-                    <th className="px-3 py-2 font-medium text-center">Sets +/-</th>
-                    <th className="px-3 py-2 font-medium text-center">Pts +/-</th>
+                    {engine?.standings.columns.map((c) => (
+                      <th key={c.key} className="px-3 py-2 font-medium text-center" title={c.hint}>
+                        {c.label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -516,21 +463,11 @@ export default function StandingsConfigPage({
                       ) : null}
                       <td className="px-3 py-2 tabular-nums text-muted-foreground">{index + 1}</td>
                       <td className="px-3 py-2 font-medium">{row.name}</td>
-                      <td className="px-3 py-2 text-center tabular-nums">{row.wins}</td>
-                      <td className="px-3 py-2 text-center tabular-nums">{row.losses}</td>
-                      <td className="px-3 py-2 text-center tabular-nums">{row.winsIn2Sets}</td>
-                      <td className="px-3 py-2 text-center tabular-nums">{row.winsIn3Sets}</td>
-                      <td className="px-3 py-2 text-center tabular-nums font-semibold">
-                        {row.tournamentPoints}
-                      </td>
-                      <td className="px-3 py-2 text-center tabular-nums">
-                        {row.setDifferential > 0 ? "+" : ""}
-                        {row.setDifferential}
-                      </td>
-                      <td className="px-3 py-2 text-center tabular-nums">
-                        {row.pointDifferential > 0 ? "+" : ""}
-                        {row.pointDifferential}
-                      </td>
+                      {engine?.standings.columns.map((c) => (
+                        <td key={c.key} className={cn("px-3 py-2 text-center tabular-nums", c.emphasis && "font-semibold")}>
+                          {formatStandingsValue(c, row.values[c.key])}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>

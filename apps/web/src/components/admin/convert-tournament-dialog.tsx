@@ -20,7 +20,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-type TrackerOption = { id: string; name: string; sport: string; version?: string };
+import type { EngineSummary } from "@bsc/shared";
+import { ScoringHelp } from "@/components/admin/scoring-help";
+
+type TrackerOption = { id: string; name: string; sport: string; version?: string; engine: EngineSummary | null };
 type FormField = { id: string; label: string; enabled?: boolean };
 
 type ConvertTournamentDialogProps = {
@@ -188,6 +191,7 @@ export function ConvertTournamentDialog({
                   </SelectContent>
                 </Select>
               )}
+              <ScoringHelp engine={trackers.find((t) => t.id === statTrackerId)?.engine} />
             </div>
 
             <div className="space-y-2">

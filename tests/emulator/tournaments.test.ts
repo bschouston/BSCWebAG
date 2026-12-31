@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { FieldValue } from "firebase-admin/firestore";
 import { beforeAll, describe, expect, it } from "vitest";
 import { writeHandlers } from "../route-inventory";
-import { call, db, dump, load, resetData, seedTournament, settle, signInAll } from "./harness";
+import { call, db, dump, load, resetData, seedTournament, seedTracker, settle, signInAll } from "./harness";
 import { runLifecycle } from "./scenario";
 
 const recordTo = process.env.BSC_RECORD_TO;
@@ -14,8 +14,7 @@ const M = "tournaments/[tournamentId]/matches/[matchId]";
 beforeAll(async () => {
   await resetData();
   tokens = await signInAll();
-  const config = (await load("packages/shared/src/index.ts")).defaultVolleyballTrackerConfig();
-  await db.doc("trackerConfigs/volleyball").set(config);
+  await seedTracker();
 });
 
 describe("open tournaments", () => {
@@ -93,18 +92,17 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("archived tournaments", () => {
 
   it("blocks helpers and skips background writes", async () => {
     const ref = db.doc("tournaments/old");
-    const web = await load("apps/web/src/lib/tournament-stats-rebuild.ts");
-    const tracker = await load("apps/tracker/src/lib/tournament-stats-rebuild.ts");
+    const server = await load("packages/shared/src/server.ts");
+    const actor = { uid: "admin" };
     const sim = await load("apps/tracker/src/lib/simulate-match.ts");
     const sync = await load("apps/web/src/lib/registration-tournament-sync.ts");
     const roster = await load("apps/web/src/lib/public-roster.ts");
     for (const attempt of [
-      () => web.rebuildTournamentAggregates(db, "old"),
-      () => web.deleteTournamentMatch(db, "old", "m2"),
-      () => web.resetTournamentMatch(db, "old", "m1"),
-      () => web.deleteUpcomingMatchesBulk(db, "old", ["m2"]),
-      () => tracker.rebuildTournamentAggregates(db, "old"),
-      () => tracker.deleteTournamentMatch(db, "old", "m2"),
+      () => server.rebuildTournamentAggregates(db, "old"),
+      () => server.removeMatches(db, "old", "delete", ["m2"], actor),
+      () => server.removeMatches(db, "old", "reset", ["m1"], actor),
+      () => server.deleteUnplayedMatches(db, "old", ["m2"]),
+      () => server.restoreRemovedMatches(db, "old", "x", actor),
       () => sim.simulateTournamentMatch(db, "old", "m2"),
       () => sim.simulateAllUpcomingMatches(db, "old"),
       () => sync.syncAllRegistrationsToTournament(db, "ev-old"),

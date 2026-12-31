@@ -7,6 +7,7 @@ import { Plus } from "lucide-react";
 import {
   buildStatTrackerId,
   normalizeSportSlug,
+  type EngineSummary,
   type SportTrackerRegistryEntry,
 } from "@bsc/shared";
 import {
@@ -30,16 +31,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@bsc/ui";
+import { ScoringEngineInfo, ScoringHelp } from "@/components/scoring-help";
 import { TrackerShell } from "@/components/tracker-shell";
 import { profileCanManageTrackerSports, useAuth } from "@/lib/auth-context";
 
 type ContainerTypeOption = {
   containerType: string;
   name: string;
-  matchFormat: string;
+  engine: EngineSummary;
+  version: string;
   defaultSport: string;
   defaultId: string;
-  periodLabel: string;
 };
 
 /**
@@ -50,7 +52,7 @@ export default function SportsSettingsIndexPage() {
   const router = useRouter();
   const { user, profile, loading: authLoading } = useAuth();
   const canManage = profileCanManageTrackerSports(profile);
-  const [trackers, setTrackers] = useState<SportTrackerRegistryEntry[]>([]);
+  const [trackers, setTrackers] = useState<(SportTrackerRegistryEntry & { engine: EngineSummary | null })[]>([]);
   const [containerTypes, setContainerTypes] = useState<ContainerTypeOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -100,11 +102,11 @@ export default function SportsSettingsIndexPage() {
 
   const previewId = useMemo(() => {
     const slug = normalizeSportSlug(sport || selectedType?.defaultSport || "");
-    return slug ? buildStatTrackerId(slug) : "";
+    return slug && selectedType ? buildStatTrackerId(slug, selectedType.version) : "";
   }, [sport, selectedType]);
 
   const openCreate = () => {
-    const first = containerTypes[0];
+    const first = containerTypes.length === 1 ? containerTypes[0] : undefined;
     setContainerType(first?.containerType ?? "");
     setName(first?.name ?? "");
     setSport(first?.defaultSport ?? "");
@@ -161,7 +163,7 @@ export default function SportsSettingsIndexPage() {
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight">Sport trackers</h1>
             <p className="text-muted-foreground mt-1">
-              Create a tracker from a sport container, then configure stats and
+              Create a tracker from a scoring type, then configure stats and
               scoring. Admin attaches one tracker per tournament; recorded stats
               stay inside that tournament.
             </p>
@@ -172,6 +174,8 @@ export default function SportsSettingsIndexPage() {
           </Button>
         </div>
 
+        <ScoringHelp />
+
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         {loading ? (
@@ -180,7 +184,7 @@ export default function SportsSettingsIndexPage() {
           <Card>
             <CardContent className="p-6 text-muted-foreground">
               No trackers yet. Click <strong>Add tracker</strong> to create one from
-              a container type (Volleyball is available now).
+              a scoring type.
             </CardContent>
           </Card>
         ) : (
@@ -190,10 +194,11 @@ export default function SportsSettingsIndexPage() {
                 <CardHeader className="pb-2">
                   <CardTitle className="text-lg">{t.name}</CardTitle>
                   <CardDescription>
-                    {t.id} · container: {t.containerType} · sport: {t.sport}
+                    {t.id} · scoring type: {containerTypes.find((c) => c.containerType === t.containerType)?.name ?? t.containerType} · sport: {t.sport}
                   </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-3">
+                  <ScoringEngineInfo engine={t.engine} />
                   <Link
                     href={`/settings/${t.sport}`}
                     className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -208,36 +213,37 @@ export default function SportsSettingsIndexPage() {
 
         {containerTypes.length === 0 && !loading && (
           <p className="text-sm text-muted-foreground">
-            No container modules are shipped in this build yet.
+            No scoring types are available yet.
           </p>
         )}
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Add tracker</DialogTitle>
             <DialogDescription>
-              Pick a sport container module. That chooses scoring mechanics; you
+              Pick a scoring type. That chooses how matches are scored; you
               can still customize the display name and sport slug.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 py-2">
             <div className="space-y-1">
-              <Label>Container type</Label>
+              <Label>Scoring type</Label>
               <Select value={containerType} onValueChange={onTypeChange}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Select container" />
+                  <SelectValue placeholder="Select a scoring type" />
                 </SelectTrigger>
                 <SelectContent>
                   {containerTypes.map((c) => (
                     <SelectItem key={c.containerType} value={c.containerType}>
-                      {c.name} ({c.matchFormat})
+                      {c.name} ({c.engine.name})
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              <ScoringHelp engine={selectedType?.engine} />
             </div>
 
             <div className="space-y-1">
@@ -246,7 +252,7 @@ export default function SportsSettingsIndexPage() {
                 id="tracker-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Volleyball"
+                placeholder={selectedType?.name ?? "Display name"}
               />
             </div>
 
@@ -256,7 +262,7 @@ export default function SportsSettingsIndexPage() {
                 id="tracker-sport"
                 value={sport}
                 onChange={(e) => setSport(e.target.value)}
-                placeholder="volleyball"
+                placeholder={selectedType?.defaultSport ?? "sport_slug"}
               />
               <p className="text-xs text-muted-foreground">
                 Used in settings URL and config doc. Tracker id will be{" "}

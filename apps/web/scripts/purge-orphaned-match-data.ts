@@ -1,5 +1,5 @@
 /**
- * One-off: purge orphaned tracker audit logs and locks for deleted matches,
+ * One-off: purge orphaned locks for deleted matches (audit logs are kept),
  * then rebuild player/team aggregates for every tournament.
  *
  * Dry run (default):
@@ -15,7 +15,7 @@ import {
   type DocumentReference,
   type Firestore,
 } from "firebase-admin/firestore";
-import { rebuildTournamentAggregates } from "../src/lib/tournament-stats-rebuild";
+import { rebuildTournamentAggregates } from "@bsc/shared/server";
 
 function getDb() {
   if (!getApps().length) {
@@ -71,73 +71,12 @@ async function main() {
 
   /** tournamentId -> set of match ids */
   const matchesByTournament = new Map<string, Set<string>>();
-  /** All existing match ids across tournaments (for audits missing tournamentId) */
-  const allMatchIds = new Set<string>();
 
   for (const tid of allTournamentIds) {
     const matchesSnap = await db.collection("tournaments").doc(tid).collection("matches").get();
     const ids = new Set(matchesSnap.docs.map((d) => d.id));
     matchesByTournament.set(tid, ids);
-    for (const id of ids) allMatchIds.add(id);
     console.log(`  ${tid}: ${ids.size} match(es)`);
-  }
-
-  // --- Orphan tracker audit logs ---
-  const orphanAuditRefs: DocumentReference[] = [];
-  const auditSamples: string[] = [];
-  let auditScanned = 0;
-
-  // Paginate by document id to avoid loading unbounded into memory incorrectly
-  let lastAuditId: string | undefined;
-  for (;;) {
-    let q = db.collection("trackerAuditLogs").orderBy("__name__").limit(500);
-    if (lastAuditId) {
-      q = q.startAfter(db.collection("trackerAuditLogs").doc(lastAuditId));
-    }
-    const page = await q.get();
-    if (page.empty) break;
-
-    for (const doc of page.docs) {
-      auditScanned += 1;
-      const data = doc.data() as { matchId?: unknown; tournamentId?: unknown };
-      const matchId = data.matchId != null ? String(data.matchId).trim() : "";
-      if (!matchId) continue; // login/config rows — keep
-
-      const tournamentId =
-        data.tournamentId != null ? String(data.tournamentId).trim() : "";
-
-      if (readOnlyIds.has(tournamentId)) continue;
-
-      let orphan = false;
-      if (tournamentId && matchesByTournament.has(tournamentId)) {
-        orphan = !matchesByTournament.get(tournamentId)!.has(matchId);
-      } else if (tournamentId && !matchesByTournament.has(tournamentId)) {
-        // Tournament itself gone — audit for a match is orphaned
-        orphan = true;
-      } else {
-        // No tournamentId: orphan if match id does not exist anywhere
-        orphan = !allMatchIds.has(matchId);
-      }
-
-      if (orphan) {
-        orphanAuditRefs.push(doc.ref);
-        if (auditSamples.length < 15) {
-          auditSamples.push(
-            `${doc.id} tournamentId=${tournamentId || "-"} matchId=${matchId}`
-          );
-        }
-      }
-    }
-
-    lastAuditId = page.docs[page.docs.length - 1]?.id;
-    if (page.size < 500) break;
-  }
-
-  console.log(`\ntrackerAuditLogs scanned: ${auditScanned}`);
-  console.log(`Orphan audit logs: ${orphanAuditRefs.length}`);
-  if (auditSamples.length) {
-    console.log("  samples:");
-    for (const s of auditSamples) console.log(`    ${s}`);
   }
 
   // --- Orphan locks ---
@@ -168,15 +107,11 @@ async function main() {
 
   if (!apply) {
     console.log(
-      `\nDry run complete. Would delete ${orphanAuditRefs.length} audit log(s) and ${orphanLockRefs.length} lock(s), then rebuild aggregates for ${tournamentIds.length} tournament(s).`
+      `\nDry run complete. Would delete ${orphanLockRefs.length} lock(s), then rebuild aggregates for ${tournamentIds.length} tournament(s).`
     );
     console.log("Re-run with --apply to write changes.");
     return;
   }
-
-  console.log("\nDeleting orphan audit logs…");
-  await deleteRefsInBatches(db, orphanAuditRefs);
-  console.log(`  deleted ${orphanAuditRefs.length}`);
 
   console.log("Deleting orphan locks…");
   await deleteRefsInBatches(db, orphanLockRefs);
@@ -199,7 +134,7 @@ async function main() {
   }
 
   console.log(
-    `\nDone. auditsDeleted=${orphanAuditRefs.length} locksDeleted=${orphanLockRefs.length} tournamentsRebuilt=${rebuilt} rebuildErrors=${rebuildErrors}`
+    `\nDone. locksDeleted=${orphanLockRefs.length} tournamentsRebuilt=${rebuilt} rebuildErrors=${rebuildErrors}`
   );
 }
 

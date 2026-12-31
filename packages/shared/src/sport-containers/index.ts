@@ -1,13 +1,14 @@
-import type { StatTrackerDefinition, StatTrackerId } from "../stat-tracker";
-import { trackerConfigWeights } from "../tracker-config";
+import type { StatTrackerId } from "../stat-tracker";
+import { normalizeTrackerConfig, TrackerConfigSchema, type TrackerConfig } from "../tracker-config";
+import { findEngine, ScoringSetupError } from "../engines";
+import type { EngineRef, ScoringEngine } from "../engines/types";
 import type { SportContainer } from "./types";
 import { volleyballContainer } from "./volleyball";
 
-/** All sport container modules shipped in code. Add soccer here when ready. */
+/** All sport modules shipped in code. */
 export const sportContainers: readonly SportContainer[] = [volleyballContainer];
 
-export type { MatchFormat, MatchStatusAction, SportContainer, StandingsColumn, StandingsColumnId } from "./types";
-export { volleyballContainer, defaultVolleyballTrackerConfig } from "./volleyball";
+export type { SportContainer } from "./types";
 
 /** Firestore registry doc under `sportTrackers/{id}`. */
 export type SportTrackerRegistryEntry = {
@@ -32,102 +33,38 @@ export function listSportContainerSports(): SportContainer[] {
   return [...new Map(sportContainers.map((c) => [c.sport, c])).values()];
 }
 
-export function getContainerModule(containerType: string): SportContainer {
-  const found = sportContainers.find((c) => c.sport === containerType);
-  if (!found) throw new Error(`Unknown container type: ${containerType}`);
-  return found;
-}
-
 export function tryGetContainerModule(containerType: string): SportContainer | null {
   return sportContainers.find((c) => c.sport === containerType) ?? null;
 }
 
-export function getSportContainer(id: StatTrackerId): SportContainer {
-  const found = sportContainers.find((c) => c.id === id);
-  if (!found) throw new Error(`Unknown sport container / statTrackerId: ${id}`);
-  return found;
+/** The engine a registered tracker uses, declared by its sport module. */
+export function engineForTracker(entry: Pick<SportTrackerRegistryEntry, "id" | "containerType">): ScoringEngine {
+  const module = tryGetContainerModule(String(entry.containerType ?? ""));
+  if (!module) throw new ScoringSetupError(`Tracker "${entry.id}" uses an unknown scoring type.`);
+  return engineForModule(module);
 }
 
-export function tryGetSportContainer(id: string): SportContainer | null {
-  return sportContainers.find((c) => c.id === id) ?? null;
+export function engineForModule(module: { id: string; engine?: EngineRef | null }): ScoringEngine {
+  if (!module.engine) throw new ScoringSetupError(`"${module.id}" declares no scoring engine.`);
+  const found = findEngine(module.engine);
+  if (!found.engine) throw new ScoringSetupError(found.error);
+  return found.engine;
 }
 
-export function getSportContainerBySport(sport: string): SportContainer {
-  const found = sportContainers.find((c) => c.sport === sport);
-  if (!found) throw new Error(`Unknown sport: ${sport}`);
-  return found;
-}
-
-export function tryGetSportContainerBySport(sport: string): SportContainer | null {
-  return sportContainers.find((c) => c.sport === sport) ?? null;
-}
-
-/** True when a code container module exists for this type (not the Firestore registry). */
-export function isKnownContainerType(containerType: string): boolean {
-  return sportContainers.some((c) => c.sport === containerType);
-}
-
-/**
- * Sync helper: true if a code module uses this sport slug as its default.
- * Server APIs should also accept sports present in the Firestore registry.
- */
-export function isKnownSport(sport: string): boolean {
-  return sportContainers.some((c) => c.sport === sport);
-}
-
-/**
- * Sync helper for built-in default tracker ids (e.g. volleyball.v1).
- * Server APIs should also accept ids present in the Firestore registry.
- */
-export function isKnownStatTrackerId(id: string): boolean {
-  return sportContainers.some((c) => c.id === id);
-}
-
-/**
- * Resolve sport slug from a tournament's statTrackerId.
- * Built-in containers win; otherwise parse the prefix (registry sport may differ).
- */
-export function sportFromStatTrackerId(statTrackerId: string): string {
-  const known = tryGetSportContainer(statTrackerId);
-  if (known) return known.sport;
-  return statTrackerId.split(".")[0] || statTrackerId;
-}
-
-/** Built-in defaults only — UI should prefer Firestore registry. */
-export function sportContainersAsStatTrackers(): StatTrackerDefinition[] {
-  return sportContainers.map((c) => ({
-    id: c.id,
-    sport: c.sport,
-    name: c.name,
-    version: c.version,
-    entrypoint: c.entrypoint,
-  }));
-}
-
-export function defaultStatPointWeightsForTracker(statTrackerId: string): Record<string, number> {
-  const byId = tryGetSportContainer(statTrackerId);
-  if (byId) return trackerConfigWeights(byId.defaultConfig());
-  throw new Error(`Unknown sport container / statTrackerId: ${statTrackerId}`);
-}
-
-export function defaultStatPointWeightsForContainerType(
-  containerType: string
-): Record<string, number> {
-  return trackerConfigWeights(getContainerModule(containerType).defaultConfig());
-}
-
-/** Map event.sportId → built-in container id when a matching module exists. */
-export function resolveStatTrackerIdForEventSport(
-  eventSportId: string | null | undefined,
-  explicit?: string | null
-): string | null {
-  if (explicit) return explicit;
-  const sport = String(eventSportId ?? "")
-    .toLowerCase()
-    .trim();
-  if (!sport) return null;
-  const bySport = tryGetSportContainerBySport(sport);
-  return bySport?.id ?? null;
+/** Validate stored tracker settings. Nothing is filled in for missing settings. */
+export function parseTrackerConfig(
+  raw: unknown,
+  engine: ScoringEngine,
+  module: SportContainer | null
+): { config: TrackerConfig; changed: boolean } {
+  const parsed = TrackerConfigSchema.safeParse(raw);
+  if (!parsed.success) throw new ScoringSetupError("Tracker settings are incomplete or invalid.");
+  const a = engine.normalizeConfig(parsed.data);
+  const b = module?.migrateConfig ? module.migrateConfig(a.config) : { config: a.config, changed: false };
+  const c = normalizeTrackerConfig(b.config);
+  const problem = engine.validateRules(c.config);
+  if (problem) throw new ScoringSetupError(problem);
+  return { config: c.config, changed: a.changed || b.changed || c.changed };
 }
 
 const SPORT_SLUG_RE = /^[a-z][a-z0-9_]{0,31}$/;
@@ -144,6 +81,6 @@ export function isValidSportSlug(sport: string): boolean {
   return SPORT_SLUG_RE.test(sport);
 }
 
-export function buildStatTrackerId(sport: string, version = "v1"): string {
+export function buildStatTrackerId(sport: string, version: string): string {
   return `${sport}.${version}`;
 }

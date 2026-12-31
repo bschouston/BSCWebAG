@@ -1,14 +1,8 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import {
-  categoryCountsTowardPoints,
-  MISSING_STAT_TRACKER_MESSAGE,
-  readStatTrackerId,
-  sportFromStatTrackerId,
-  tryGetSportContainerBySport,
-  type TrackerStat,
-} from "@bsc/shared";
+import { categoryCountsTowardPoints } from "@bsc/shared";
+import { loadScoringContext, tournamentErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
 
@@ -17,37 +11,6 @@ export const dynamic = "force-dynamic";
 type PlayEntry = { playerId: string | null; statKey: string };
 
 type StatInfo = { aggregateField: string; scoring: boolean };
-
-/** statKey -> aggregate info from the global tracker config (container seed fallback). */
-async function loadStatInfo(
-  adminDb: FirebaseFirestore.Firestore,
-  statTrackerId: string
-): Promise<Map<string, StatInfo>> {
-  const sport = sportFromStatTrackerId(statTrackerId);
-  const map = new Map<string, StatInfo>();
-  const seed = sport ? tryGetSportContainerBySport(sport)?.defaultConfig() : undefined;
-  for (const s of seed?.stats ?? []) {
-    map.set(s.key, {
-      aggregateField: s.aggregateField,
-      scoring: categoryCountsTowardPoints(s.category),
-    });
-  }
-  try {
-    const snap = await adminDb.collection("trackerConfigs").doc(sport).get();
-    const stats = (snap.data() as any)?.stats as TrackerStat[] | undefined;
-    if (Array.isArray(stats)) {
-      for (const s of stats) {
-        map.set(s.key, {
-          aggregateField: s.aggregateField,
-          scoring: categoryCountsTowardPoints(s.category),
-        });
-      }
-    }
-  } catch {
-    // static fallback already populated
-  }
-  return map;
-}
 
 function aggregateDeltas(
   entries: PlayEntry[],
@@ -99,13 +62,18 @@ export async function PATCH(
   if (!tournamentSnap.exists) {
     return NextResponse.json({ error: "Tournament not found" }, { status: 404 });
   }
-  const statTrackerId = readStatTrackerId(
-    (tournamentSnap.data() as { statTrackerId?: unknown } | undefined)?.statTrackerId
-  );
-  if (!statTrackerId) {
-    return NextResponse.json({ error: MISSING_STAT_TRACKER_MESSAGE }, { status: 409 });
+  let ctx: ScoringContext;
+  try {
+    ctx = await loadScoringContext(adminDb, tournamentId, "admin");
+  } catch (err) {
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
+    throw err;
   }
-  const statInfo = await loadStatInfo(adminDb, statTrackerId);
+  const { engine } = ctx;
+  const statInfo = new Map<string, StatInfo>(
+    ctx.config.stats.map((s) => [s.key, { aggregateField: s.aggregateField, scoring: categoryCountsTowardPoints(s.category) }])
+  );
 
   try {
     const result = await adminDb.runTransaction(async (t) => {
@@ -128,24 +96,17 @@ export async function PATCH(
 
       const direction: 1 | -1 = action === "delete" ? -1 : 1;
 
-      // Score adjustment only for the live set of an in-progress match.
-      let scoreAdjusted = false;
-      if (
-        play.pointTo &&
-        match.status === "IN_PROGRESS" &&
-        play.setNumber === (match.currentSet ?? 1)
-      ) {
-        const setScores: { a: number; b: number }[] = (match.setScores ?? []).map((s: any) => ({
-          a: s?.a ?? 0,
-          b: s?.b ?? 0,
-        }));
-        const idx = Math.min((match.currentSet ?? 1) - 1, setScores.length - 1);
-        if (idx >= 0) {
-          const side = play.pointTo === "A" ? "a" : "b";
-          setScores[idx][side] = Math.max(0, setScores[idx][side] + direction);
-          t.update(matchRef, { setScores });
-          scoreAdjusted = true;
-        }
+      // Only the period still being played changes score.
+      const delta = engine.playDelta(play);
+      const live = engine.isLivePeriod(match, play.setNumber ?? 0);
+      const change = delta !== 0 && live
+        ? engine.adjustScore(match, { period: play.setNumber, side: play.pointTo, delta: delta * direction, clamp: true })
+        : null;
+      if (change && !change.ok) return { status: change.status, error: change.error };
+      const scoreAdjusted = !!change;
+      if (change) {
+        t.update(matchRef, change.updates);
+        writeTeamTotalsChange(t, tournamentRef, engine, match, change.next);
       }
 
       t.update(playRef, {
@@ -161,22 +122,7 @@ export async function PATCH(
         t.set(tournamentRef.collection("playerStats").doc(playerId), increments, { merge: true });
       }
 
-      if (play.pointTo) {
-        const scoringTeamId = play.pointTo === "A" ? match.teamAId : match.teamBId;
-        const concedingTeamId = play.pointTo === "A" ? match.teamBId : match.teamAId;
-        t.set(
-          tournamentRef.collection("teamStats").doc(scoringTeamId),
-          { pointsFor: FieldValue.increment(direction) },
-          { merge: true }
-        );
-        t.set(
-          tournamentRef.collection("teamStats").doc(concedingTeamId),
-          { pointsAgainst: FieldValue.increment(direction) },
-          { merge: true }
-        );
-      }
-
-      return { status: 200 as const, scoreAdjusted };
+      return { status: 200 as const, scoreAdjusted, live };
     });
 
     if (result.status !== 200) {
@@ -185,9 +131,9 @@ export async function PATCH(
     return NextResponse.json({
       ok: true,
       scoreAdjusted: result.scoreAdjusted,
-      note: result.scoreAdjusted
+      note: result.live
         ? undefined
-        : "Aggregates updated. Set scores were not changed because the play is not in the live set.",
+        : `Player stats updated. This ${engine.labels.period.toLowerCase()} is finished, so its score and team points stay the same.`,
     });
   } catch (err) {
     if (isTournamentReadOnlyError(err)) return tournamentReadOnlyResponse(err);

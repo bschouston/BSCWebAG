@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
 import { requireTrackerAdmin } from "../../../../../../../lib/server-auth";
-import { getOrSeedTrackerConfig, isKnownSport } from "../../../../../../../lib/tracker-config-server";
+import { getTrackerConfig, isKnownSport } from "../../../../../../../lib/tracker-config-server";
 import { getStatImpact } from "../../../../../../../lib/stat-purge";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export async function GET(
   }
 
   try {
-    const config = await getOrSeedTrackerConfig(sport);
+    const config = await getTrackerConfig(sport);
     const stat = config.stats.find((s) => s.key === statKey);
     if (!stat) {
       return NextResponse.json({ error: "Stat not found" }, { status: 404 });

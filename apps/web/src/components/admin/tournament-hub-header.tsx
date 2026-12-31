@@ -14,6 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { findEngine } from "@bsc/shared";
+import { ScoringHelp } from "@/components/admin/scoring-help";
 import { ConfirmTypeDeleteDialog } from "@/components/tournament/confirm-type-delete-dialog";
 
 type Action = "activate" | "complete" | "reopen";
@@ -53,6 +55,7 @@ type TournamentMeta = {
   name: string;
   status: string;
   eventId?: string | null;
+  engine: unknown;
 };
 
 export function TournamentHubHeader({ tournamentId, frozen = false }: { tournamentId: string; frozen?: boolean }) {
@@ -64,6 +67,23 @@ export function TournamentHubHeader({ tournamentId, frozen = false }: { tourname
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removedCount, setRemovedCount] = useState<number | null>(0);
+
+  const openUndo = async () => {
+    setUndoOpen(true);
+    setRemovedCount(0);
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch(`/api/tournaments/${tournamentId}/match-recovery`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const data = await res.json();
+      setRemovedCount(res.ok ? (data.entries ?? []).length : null);
+    } catch {
+      setRemovedCount(null);
+    }
+  };
+  const scoring = findEngine(tournament?.engine);
 
   useEffect(() => {
     let mounted = true;
@@ -81,6 +101,7 @@ export function TournamentHubHeader({ tournamentId, frozen = false }: { tourname
             name: data.tournament.name,
             status: data.tournament.status,
             eventId: data.tournament.eventId ?? null,
+            engine: data.tournament.engine ?? null,
           });
         }
       } catch {
@@ -182,6 +203,7 @@ export function TournamentHubHeader({ tournamentId, frozen = false }: { tourname
         ) : tournament && NOTICES[tournament.status] ? (
           <p className="text-sm text-muted-foreground mt-1">{NOTICES[tournament.status]}</p>
         ) : null}
+        {tournament && (scoring.engine || tournament.status !== 'ARCHIVED') ? <ScoringHelp engine={scoring.engine} error={scoring.error} /> : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" asChild>
@@ -192,7 +214,7 @@ export function TournamentHubHeader({ tournamentId, frozen = false }: { tourname
             variant="outline"
             size="sm"
             disabled={busy || undoing || !tournament}
-            onClick={() => setUndoOpen(true)}
+            onClick={() => void openUndo()}
           >
             Undo convert
           </Button>
@@ -242,6 +264,11 @@ export function TournamentHubHeader({ tournamentId, frozen = false }: { tourname
           "Imported tournament player copies will be deleted",
           "Event registrations, payments, and open registration are not changed",
           "Blocked if this tournament already has teams, matches, or playoffs",
+          ...(removedCount === null
+            ? ["Any saved copies of removed matches will be permanently deleted"]
+            : removedCount > 0
+              ? [`${removedCount} saved ${removedCount === 1 ? "copy" : "copies"} of removed matches will be permanently deleted and can't be restored`]
+              : []),
         ]}
         confirmWord="undo"
         confirmLabel="Undo convert"

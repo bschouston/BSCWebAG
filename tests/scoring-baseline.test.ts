@@ -4,29 +4,31 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_SET_RULES,
-  DEFAULT_STANDINGS_CONFIG,
+  buildStandings,
+  engineForModule,
+  parseTrackerConfig,
   buildPlayoffResultsMap,
   buildPlayoffTeamMetaFromSeeds,
   computeFantasyRosterCost,
   computeFantasyTeamValue,
   computeLeaderboardValue,
-  defaultVolleyballTrackerConfig,
   derivePointToFromConfig,
   formatBracketSlotRef,
   generateDoubleEliminationBracket,
-  isSetComplete,
   listAllBracketMatches,
   materializePlayoffStructure,
-  normalizeTrackerConfig,
-  rankStandings,
   resolvePlayoffChampion,
   type PlayoffMatchResultInput,
   type TrackerStat,
 } from "../packages/shared/src/index";
+import { isSetComplete } from "../packages/shared/src/engines/sets";
+import { defaultVolleyballTrackerConfig, volleyballContainer } from "../packages/shared/src/sport-containers/volleyball";
+
+const engine = engineForModule(volleyballContainer);
+const DEFAULT_STANDINGS_CONFIG = engine.standings.defaultConfig();
 
 const teams = ["a", "b", "c", "d"].map((id) => ({ id, name: `Team ${id}` }));
-const game = (id: string, teamAId: string, teamBId: string, scoreA: number, scoreB: number) => ({
+const game = (id: string, teamAId: string, teamBId: string, scoreA: number, scoreB: number, lo: number) => ({
   id,
   status: "COMPLETED",
   teamAId,
@@ -34,29 +36,27 @@ const game = (id: string, teamAId: string, teamBId: string, scoreA: number, scor
   scoreA,
   scoreB,
   winnerTeamId: scoreA > scoreB ? teamAId : teamBId,
+  setScores: [
+    ...Array.from({ length: Math.min(scoreA, scoreB) }, () => (scoreA > scoreB ? { a: 20, b: 25 } : { a: 25, b: 20 })),
+    ...Array.from({ length: Math.max(scoreA, scoreB) }, () => (scoreA > scoreB ? { a: 25, b: lo } : { a: lo, b: 25 })),
+  ],
 });
 const matches = [
-  game("1", "a", "b", 2, 1),
-  game("2", "c", "d", 2, 0),
-  game("3", "a", "c", 1, 2),
-  game("4", "b", "d", 2, 0),
-  game("5", "a", "d", 2, 0),
-  game("6", "b", "c", 2, 1),
+  game("1", "a", "b", 2, 1, 20),
+  game("2", "c", "d", 2, 0, 15),
+  game("3", "a", "c", 1, 2, 18),
+  game("4", "b", "d", 2, 0, 17),
+  game("5", "a", "d", 2, 0, 19),
+  game("6", "b", "c", 2, 1, 20),
   { id: "7", status: "UPCOMING", teamAId: "a", teamBId: "b" },
 ];
-const teamStats = teams.map(({ id }, i) => {
-  const own = matches.filter((m) => m.status === "COMPLETED" && [m.teamAId, m.teamBId].includes(id));
-  const won = own.reduce((n, m) => n + ((m.teamAId === id ? m.scoreA : m.scoreB) ?? 0), 0);
-  const lost = own.reduce((n, m) => n + ((m.teamAId === id ? m.scoreB : m.scoreA) ?? 0), 0);
-  const wins = own.filter((m) => m.winnerTeamId === id).length;
-  return { teamId: id, wins, losses: own.length - wins, setsWon: won, setsLost: lost, pointsFor: 150 + i * 7, pointsAgainst: 140 + i * 3 };
-});
-const order = (config?: unknown) =>
-  rankStandings({ teams, teamStats, matches, config }).map((r) => `${r.teamId}:${r.tournamentPoints}`);
+const rank = (config?: unknown) =>
+  buildStandings({ engine, teams, matches, config }).map(({ teamId, name, values }) => ({ teamId, name, ...values }) as Record<string, any>);
+const order = (config?: unknown) => rank(config).map((r) => `${r.teamId}:${r.tournamentPoints}`);
 
 describe("standings", () => {
   it("ranks with default criteria", () => {
-    expect(rankStandings({ teams, teamStats, matches })).toMatchSnapshot();
+    expect(rank()).toMatchSnapshot();
   });
   it("ranks with custom criteria and manual order", () => {
     const sortCriteria = ["headToHead", "pointDifferential", "setDifferential", "tournamentPoints", "winsLosses"];
@@ -89,10 +89,10 @@ describe("points", () => {
     expect(computeFantasyRosterCost(["p1", "p2"], { p1: 12, p2: -3 })).toBe(12);
   });
   it("keeps default volleyball scoring", () => {
-    const { config: vb } = normalizeTrackerConfig(defaultVolleyballTrackerConfig());
+    const { config: vb } = parseTrackerConfig(defaultVolleyballTrackerConfig(), engine, volleyballContainer);
     const byKey = new Map(vb.stats.map((s) => [s.key, s]));
     expect(vb.stats.map((s) => [s.key, s.category, s.points, s.aggregateField, derivePointToFromConfig([s.key], "A", byKey)])).toMatchSnapshot();
-    expect([[25, 23, 1], [25, 24, 1], [15, 13, 3], [15, 13, 2]].map(([a, b, n]) => isSetComplete(a, b, n, DEFAULT_SET_RULES))).toEqual([true, false, true, false]);
+    expect([[25, 23, 1], [25, 24, 1], [15, 13, 3], [15, 13, 2]].map(([a, b, n]) => isSetComplete(a, b, n, vb.setRules!))).toEqual([true, false, true, false]);
   });
 });
 

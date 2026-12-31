@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/server-auth";
-import { listRegisteredTrackers } from "@/lib/sport-tracker-registry";
+import { listRegisteredTrackers } from "@bsc/shared/server";
+import { getAdminDb } from "@/lib/firebase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,7 @@ export async function GET(req: NextRequest) {
   if (error) return error;
 
   try {
-    const trackers = await listRegisteredTrackers();
+    const trackers = await listRegisteredTrackers(getAdminDb());
     return NextResponse.json({ trackers });
   } catch (err) {
     console.error("List sport trackers failed", err);

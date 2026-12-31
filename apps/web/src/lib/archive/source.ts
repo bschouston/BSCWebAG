@@ -1,14 +1,6 @@
 import type { Firestore, Query, QuerySnapshot } from "firebase-admin/firestore";
-import {
-  TrackerConfigSchema,
-  livePageTitle,
-  normalizeTrackerConfig,
-  readStatTrackerId,
-  sportFromStatTrackerId,
-  tryGetContainerModule,
-  tryGetSportContainer,
-  type TrackerConfig,
-} from "@bsc/shared";
+import { livePageTitle } from "@bsc/shared";
+import { scoringContextFor } from "@bsc/shared/server";
 import { hasCachedPublicProfile } from "@/lib/registration-public-profile";
 import { readTournamentPlayerProfile } from "@/lib/tournament-player-profile";
 import type { ArchiveSource, SourceDoc } from "./build";
@@ -22,6 +14,7 @@ export async function loadArchiveSource(db: Firestore, id: string): Promise<Arch
   const snap = await ref.get();
   if (!snap.exists) return null;
   const tournament = snap.data()!;
+  const { tracker, config } = await scoringContextFor(db, tournament);
   const sub = (name: string) => all(ref.collection(name));
 
   const [teams, divisions, players, playersPrivate, matches, teamStats, playerStats, locks, fantasyTeams, fantasySnap] = await Promise.all([
@@ -46,34 +39,6 @@ export async function loadArchiveSource(db: Firestore, id: string): Promise<Arch
     );
   }
 
-  const trackerId = readStatTrackerId(tournament.statTrackerId);
-  let trackerConfig: TrackerConfig | null = null;
-  let rawTrackerStats: TrackerConfig["stats"] = [];
-  let container = trackerId ? tryGetSportContainer(trackerId) : null;
-  let sportName = container?.name ?? "";
-  if (trackerId) {
-    const sport = sportFromStatTrackerId(trackerId);
-    const [cfgSnap, regSnap] = await Promise.all([
-      db.collection("trackerConfigs").doc(sport).get(),
-      container ? null : db.collection("sportTrackers").where("sport", "==", sport).limit(1).get(),
-    ]);
-    const reg = regSnap?.docs[0]?.data();
-    if (reg) {
-      container = tryGetContainerModule(String(reg.containerType ?? ""));
-      sportName = String(reg.name ?? sport);
-    }
-    sportName ||= sport.charAt(0).toUpperCase() + sport.slice(1);
-    if (cfgSnap.exists) {
-      const parsed = TrackerConfigSchema.safeParse(cfgSnap.data());
-      if (parsed.success) trackerConfig = normalizeTrackerConfig(parsed.data).config;
-      const raw = cfgSnap.data()?.stats;
-      rawTrackerStats = Array.isArray(raw) ? raw : [];
-    } else if (container?.canAutoSeed) {
-      trackerConfig = { ...container.defaultConfig(), sport };
-      rawTrackerStats = trackerConfig.stats;
-    }
-  }
-
   let title = String(tournament.name ?? "Tournament");
   let registrations: SourceDoc[] = [];
   const formFieldTypes: Record<string, string> = {};
@@ -95,10 +60,9 @@ export async function loadArchiveSource(db: Firestore, id: string): Promise<Arch
     id,
     title: livePageTitle(title),
     tournament,
-    sportName,
-    container,
-    trackerConfig,
-    rawTrackerStats,
+    sportName: tracker.name || tracker.sport,
+    trackerConfig: config,
+    rawTrackerStats: config.stats,
     teams, divisions, players, playersPrivate, registrations, formFieldTypes,
     matches, teamStats, playerStats, locks, plays, fantasyTeams,
     fantasyConfig: fantasySnap.data() ?? null,

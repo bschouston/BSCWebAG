@@ -1,22 +1,10 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
+import { checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import {
-  TeamKeySchema,
-  categoryCountsTowardPoints,
-  MISSING_STAT_TRACKER_MESSAGE,
-  readStatTrackerId,
-  type TrackerStat,
-} from "@bsc/shared";
+import { TeamKeySchema, categoryCountsTowardPoints } from "@bsc/shared";
 import { getAdminDb } from "../../../../../../../../lib/firebase/admin";
 import { requireTracker } from "../../../../../../../../lib/server-auth";
-import { getOrSeedTrackerConfig } from "../../../../../../../../lib/tracker-config-server";
-import {
-  getActiveUnlock,
-  sportFromStatTrackerId,
-  unlockCoversSet,
-} from "../../../../../../../../lib/match-edit";
-import { computeDerivedScoreUpdates } from "../../../../../../../../lib/match-scoring-server";
 import { logTrackerMatchAction } from "../../../../../../../../lib/tracker-audit";
 
 export const dynamic = "force-dynamic";
@@ -52,29 +40,18 @@ export async function POST(
   }
 
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
-  const tournamentSnap = await tournamentRef.get();
-  if (!tournamentSnap.exists) {
-    return NextResponse.json({ error: "Tournament not found" }, { status: 404 });
-  }
-  const statTrackerId = readStatTrackerId(
-    (tournamentSnap.data() as { statTrackerId?: unknown } | undefined)?.statTrackerId
-  );
-  if (!statTrackerId) {
-    return NextResponse.json({ error: MISSING_STAT_TRACKER_MESSAGE }, { status: 409 });
-  }
-  const sport = sportFromStatTrackerId(statTrackerId);
-
-  let statsByKey: Map<string, TrackerStat>;
+  let ctx: ScoringContext;
   try {
-    const config = await getOrSeedTrackerConfig(sport);
-    statsByKey = new Map(config.stats.map((s) => [s.key, s]));
+    ctx = await loadScoringContext(adminDb, tournamentId, "capture");
   } catch (err) {
-    console.error("Tracker config load failed", err);
-    return NextResponse.json({ error: "Tracker config unavailable" }, { status: 500 });
+    const res = scoringErrorResponse(err);
+    if (res) return res;
+    throw err;
   }
+  const { engine, statsByKey } = ctx;
 
   const matchRef = tournamentRef.collection("matches").doc(matchId);
-  const lockRef = tournamentRef.collection("locks").doc(`${matchId}_${teamKey}`);
+  const lockRef = teamLockRef(tournamentRef, matchId, teamKey);
   const now = Timestamp.now();
 
   try {
@@ -102,85 +79,25 @@ export async function POST(
         typeof play.setNumber === "number" && play.setNumber >= 1
           ? (play.setNumber as number)
           : null;
-      const currentSet = match.currentSet ?? 1;
-      const targetSet = playSet ?? requestedSet ?? currentSet;
+      const targetSet = playSet ?? requestedSet ?? engine.currentPeriod(match);
       if (requestedSet != null && playSet != null && requestedSet !== playSet) {
         return { status: 400 as const, error: "Play is not in the requested set" };
       }
 
-      const editingLockedScope = match.status === "COMPLETED" || targetSet !== currentSet;
-
-      if (editingLockedScope) {
-        const unlock = getActiveUnlock(match);
-        if (!unlockCoversSet(unlock, targetSet)) {
-          return {
-            status: 423 as const,
-            error: "This set is locked. Enter the passcode to unlock editing.",
-          };
-        }
-      } else {
-        const lock = lockSnap.data() as any;
-        const lockExpiresMs = (lock?.expiresAt as Timestamp | undefined)?.toMillis?.() ?? 0;
-        if (
-          !lockSnap.exists ||
-          lock?.ownerUid !== user.uid ||
-          lock?.releasedAt ||
-          lockExpiresMs <= now.toMillis()
-        ) {
-          return { status: 423 as const, error: "You no longer hold the lock for this team" };
-        }
-      }
+      const denied = checkPeriodAccess(engine, match, targetSet, lockSnap, user.uid, now.toMillis(), { requirePlayed: false });
+      if (denied) return denied;
 
       const playDoc = playSnap;
-      const scoreDelta =
-        play.pointTo == null
-          ? 0
-          : play.kind === "score_adjust" && typeof play.delta === "number"
-            ? play.delta
-            : 1;
-
-      const oldSetScores: { a: number; b: number }[] = (match.setScores ?? []).map((s: any) => ({
-        a: s?.a ?? 0,
-        b: s?.b ?? 0,
-      }));
-      const setScores = oldSetScores.map((s) => ({ ...s }));
-
-      if (play.pointTo && scoreDelta !== 0) {
-        const idx = Math.min(targetSet - 1, setScores.length - 1);
-        if (idx >= 0) {
-          if (play.pointTo === "A") {
-            setScores[idx].a = Math.max(0, setScores[idx].a - scoreDelta);
-          } else {
-            setScores[idx].b = Math.max(0, setScores[idx].b - scoreDelta);
-          }
-        }
-      }
+      const scoreDelta = engine.playDelta(play);
+      const change = scoreDelta !== 0
+        ? engine.adjustScore(match, { period: targetSet, side: play.pointTo, delta: -scoreDelta, clamp: true })
+        : null;
+      if (change && !change.ok) return { status: change.status, error: change.error };
+      const setScores = engine.periods(change ? change.next : match);
 
       t.update(playDoc.ref, { deleted: true, deletedBy: user.uid, deletedAt: now });
-
-      const matchUpdates: Record<string, unknown> = { setScores, lastPlayAt: now };
-
-      if (editingLockedScope && play.pointTo && scoreDelta !== 0) {
-        const derived = computeDerivedScoreUpdates({
-          status: match.status,
-          currentSet,
-          oldSetScores,
-          newSetScores: setScores,
-          teamAId: match.teamAId,
-          teamBId: match.teamBId,
-          oldWinnerTeamId: match.winnerTeamId ?? null,
-        });
-        Object.assign(matchUpdates, derived.matchUpdates);
-        for (const [teamId, fields] of Object.entries(derived.teamStatDeltas)) {
-          const inc: Record<string, unknown> = { teamId };
-          for (const [field, by] of Object.entries(fields)) {
-            inc[field] = FieldValue.increment(by);
-          }
-          t.set(tournamentRef.collection("teamStats").doc(teamId), inc, { merge: true });
-        }
-      }
-
-      t.update(matchRef, matchUpdates);
+      t.update(matchRef, { ...(change ? change.updates : {}), lastPlayAt: now });
+      if (change) writeTeamTotalsChange(t, tournamentRef, engine, match, change.next);
 
       for (const entry of play.entries ?? []) {
         if (!entry?.playerId || !entry?.statKey) continue;
@@ -195,21 +112,6 @@ export async function POST(
         t.set(
           tournamentRef.collection("playerStats").doc(entry.playerId),
           decrements,
-          { merge: true }
-        );
-      }
-
-      if (play.pointTo && scoreDelta !== 0) {
-        const scoringTeamId = play.pointTo === "A" ? match.teamAId : match.teamBId;
-        const concedingTeamId = play.pointTo === "A" ? match.teamBId : match.teamAId;
-        t.set(
-          tournamentRef.collection("teamStats").doc(scoringTeamId),
-          { pointsFor: FieldValue.increment(-scoreDelta) },
-          { merge: true }
-        );
-        t.set(
-          tournamentRef.collection("teamStats").doc(concedingTeamId),
-          { pointsAgainst: FieldValue.increment(-scoreDelta) },
           { merge: true }
         );
       }

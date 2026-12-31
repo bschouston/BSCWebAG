@@ -1,6 +1,9 @@
 import {
   DEFAULT_TOURNAMENT_TIMEZONE,
-  STANDINGS_CRITERION_LABELS,
+  addTeamTotals,
+  buildStandings,
+  engineRefOf,
+  requireEngine,
   aggregatePlayerStatsFromPlays,
   applyReseedIntentToStructure,
   buildPlayoffResultsMap,
@@ -9,19 +12,15 @@ import {
   computeFantasyTeamValue,
   computeLeaderboardValue,
   formatBracketSlotRef,
-  filterTeamsForStandingsScope,
   materializePlayoffStructure,
   playerHasLeaderboardActivity,
-  rankStandings,
   resolvePlayoffChampion,
   resolvePlayoffConfig,
-  resolveStandingsConfig,
   trackerConfigLeaderboardColumns,
   trackerConfigLeaderboardStats,
   type BracketMatch,
   type BracketSlotRef,
   type PlayoffBracketDoc,
-  type SportContainer,
   type StandingsRow,
   type StandingsScope,
   type TrackerConfig,
@@ -44,14 +43,13 @@ import { parseCachedSkills, publicProfileFromRegistration } from "@/lib/registra
 import { readTournamentPlayerProfile } from "@/lib/tournament-player-profile";
 import { ageOn, isBlockedProfileField, safeColor, safeName, safeText } from "./privacy";
 
-export type SourceDoc = { id: string; [key: string]: any };
+export type SourceDoc = { id: string; status?: string; [key: string]: any };
 
 export type ArchiveSource = {
   id: string;
   title: string;
   tournament: Record<string, any>;
   sportName: string;
-  container: SportContainer | null;
   trackerConfig: TrackerConfig | null;
   /** Raw stats as stored, used only to compare counters with play history. */
   rawTrackerStats: TrackerConfig["stats"];
@@ -108,22 +106,12 @@ function orderedMatches(src: ArchiveSource) {
   return [...src.matches].sort((a, b) => (toMillis(a.scheduledAt) ?? Infinity) - (toMillis(b.scheduledAt) ?? Infinity));
 }
 
-/** An active custom order wins in every table, as on the public page. */
 function standingsFor(src: ArchiveSource) {
-  const config = resolveStandingsConfig(src.tournament.standingsConfig);
+  const engine = requireEngine(src.tournament.engine);
+  const config = engine.standings.resolveConfig(src.tournament.standingsConfig);
   const teams = src.teams.map((t) => ({ id: t.id, name: String(t.name ?? t.id), divisionId: (t.divisionId ?? null) as string | null }));
-  const teamStats = src.teamStats.map((s) => ({
-    teamId: s.id, wins: s.wins, losses: s.losses, setsWon: s.setsWon, setsLost: s.setsLost,
-    pointsFor: s.pointsFor, pointsAgainst: s.pointsAgainst,
-  }));
-  const matches = orderedMatches(src) as any[];
-  const rank = (scope: StandingsScope) =>
-    rankStandings({
-      teams: filterTeamsForStandingsScope(teams, scope).map((t) => ({ id: t.id, name: t.name })),
-      teamStats,
-      matches,
-      config,
-    });
+  const matches = orderedMatches(src);
+  const rank = (scope: StandingsScope) => buildStandings({ engine: engineRefOf(engine), teams, matches, config, scope });
   const scopes: { id: string; title: string; scope: StandingsScope }[] = [];
   if (src.divisions.length > 1) {
     for (const d of src.divisions) scopes.push({ id: d.id, title: String(d.name ?? d.id), scope: { type: "division", divisionId: d.id } });
@@ -277,18 +265,19 @@ const STATUS_LABELS: Record<string, string> = { COMPLETED: "Final", IN_PROGRESS:
 function buildMatches(src: ArchiveSource): ArchiveMatch[] {
   const teamName = new Map(src.teams.map((t) => [t.id, String(t.name ?? t.id)]));
   const divName = new Map(src.divisions.map((d) => [d.id, String(d.name ?? d.id)]));
-  const period = src.container?.periodLabel ?? "Set";
+  const engine = requireEngine(src.tournament.engine);
+  const period = engine.labels.period;
   return orderedMatches(src).map((m) => {
     const a = str(m.teamAId);
     const b = str(m.teamBId);
     const status = String(m.status ?? "UPCOMING");
-    const periods = (Array.isArray(m.setScores) ? m.setScores : []).map((p: any, i: number) => ({ label: `${period} ${i + 1}`, a: num(p?.a), b: num(p?.b) }));
+    const periods = engine.periods(m).map((p, i) => ({ label: `${period} ${i + 1}`, a: p.a, b: p.b }));
     return {
       id: m.id,
       stage: m.phase === "PLAYOFF" ? "Playoffs" : "Pool play",
       group: m.pairingType === "CROSS" ? "Cross-division" : (divName.get(m.divisionId) ?? null),
       scheduledAt: iso(m.scheduledAt),
-      location: typeof m.courtNumber === "number" ? `Court ${m.courtNumber}` : null,
+      location: typeof m.courtNumber === "number" ? `${engine.labels.location} ${m.courtNumber}` : null,
       status: STATUS_LABELS[status] ?? status,
       completed: status === "COMPLETED",
       teamAId: a,
@@ -298,29 +287,19 @@ function buildMatches(src: ArchiveSource): ArchiveMatch[] {
       scoreA: num(m.scoreA),
       scoreB: num(m.scoreB),
       periods: status === "UPCOMING" && periods.every((p: any) => !p.a && !p.b) ? [] : periods,
-      winnerTeamId: str(m.winnerTeamId),
+      winnerTeamId: str(m.winnerTeamId) ?? engine.resolveWinner(m),
     };
   });
 }
 
-const STANDINGS_COLUMNS: (ArchiveColumn & { key: keyof StandingsRow })[] = [
-  { key: "wins", label: "W", description: "Wins" },
-  { key: "losses", label: "L", description: "Losses" },
-  { key: "winsIn2Sets", label: "W in 2", description: "Wins in 2 sets" },
-  { key: "winsIn3Sets", label: "W in 3", description: "Wins in 3 sets" },
-  { key: "tournamentPoints", label: "Tourney Pts", description: "Tournament points", emphasis: true },
-  { key: "setDifferential", label: "Sets +/-", description: "Set differential", signed: true },
-  { key: "pointDifferential", label: "Pts +/-", description: "Points differential", signed: true },
-];
-
-const table = (id: string, title: string, rows: StandingsRow[]): ArchiveStandingsTable => ({
+const table = (id: string, title: string, rows: StandingsRow[], columns: ArchiveColumn[]): ArchiveStandingsTable => ({
   id,
   title,
   rows: rows.map((r, i) => ({
     rank: i + 1,
     teamId: r.teamId,
     teamName: r.name,
-    values: Object.fromEntries(STANDINGS_COLUMNS.map((c) => [c.key, num(r[c.key])])),
+    values: Object.fromEntries(columns.map((c) => [c.key, num(r.values[c.key])])),
   })),
 });
 
@@ -332,10 +311,13 @@ export function buildArchive(src: ArchiveSource, opts: ArchiveOptions, now = new
   const resolved = resolveBracket(src, matchById);
   for (const m of matches) m.stage = resolved.stageByMatch.get(m.id) ?? m.stage;
 
+  const engine = requireEngine(src.tournament.engine);
+  const rules = engine.standings;
+  const standingsColumns: ArchiveColumn[] = rules.columns.map(({ hint: _hint, ...c }) => c);
   const st = standingsFor(src);
-  const tables = [table("all", "Overall", st.overall)];
+  const tables = [table("all", "Overall", st.overall, standingsColumns)];
   for (const d of st.divisions) {
-    if (d.rows.length) tables.push(table(d.id, d.title, d.rows));
+    if (d.rows.length) tables.push(table(d.id, d.title, d.rows, standingsColumns));
   }
 
   let champion: TournamentArchive["champion"] = null;
@@ -393,12 +375,8 @@ export function buildArchive(src: ArchiveSource, opts: ArchiveOptions, now = new
   const add = (group: string, label: string, value: unknown) => {
     if (value !== undefined && value !== null && value !== "") settings.push({ group, label, value: String(value) });
   };
-  const pts = st.config.points;
-  add("Standings", "Win in 2 sets", pts.winIn2Sets);
-  add("Standings", "Win in 3 sets", pts.winIn3Sets);
-  add("Standings", "Loss in 3 sets", pts.lossIn3Sets);
-  add("Standings", "Loss in 2 sets", pts.lossIn2Sets);
-  add("Standings", "Ranking order", st.config.sortCriteria.map((c) => STANDINGS_CRITERION_LABELS[c]).join(", "));
+  for (const f of rules.pointFields) add("Standings", f.label, st.config.points[f.key]);
+  add("Standings", "Ranking order", st.config.sortCriteria.map((c) => rules.criteria.find((x) => x.id === c)?.label ?? c).join(", "));
   add("Standings", "Standings order", st.config.manualOrder ? "Set manually by admins" : "Automatic");
   if (resolved.config) {
     add("Playoffs", "Format", "Double elimination");
@@ -406,7 +384,7 @@ export function buildArchive(src: ArchiveSource, opts: ArchiveOptions, now = new
     add("Playoffs", "Reseeding", resolved.config.reseedEnabled ? "On" : "Off");
   }
   if (cfg) {
-    add("Scoring", "Sets to win", cfg.setRules?.setsToWin);
+    for (const r of engine.describeRules(cfg)) add("Scoring", r.label, r.value);
     for (const s of trackerConfigLeaderboardStats(cfg)) add("Fantasy points per stat", s.label, s.points);
   }
   if (fantasy.length && src.fantasyConfig) {
@@ -425,8 +403,8 @@ export function buildArchive(src: ArchiveSource, opts: ArchiveOptions, now = new
     notes: opts.notes.trim(),
     createdAt: now.toISOString(),
     labels: {
-      period: src.container?.periodLabel ?? "Set",
-      periodsWon: src.container?.periodsWonLabel ?? "Sets",
+      period: engine.labels.period,
+      periodsWon: engine.labels.periodsWon,
       leaderboardPoints: "Fantasy Pts",
     },
     champion,
@@ -436,7 +414,7 @@ export function buildArchive(src: ArchiveSource, opts: ArchiveOptions, now = new
       .sort((a, b) => a.name.localeCompare(b.name)),
     players: buildPlayers(src, opts, startDate ?? now.toISOString()),
     matches,
-    standings: { columns: STANDINGS_COLUMNS, tables: st.overall.length ? tables : [] },
+    standings: { columns: standingsColumns, tables: st.overall.length ? tables : [] },
     bracket: resolved.bracket,
     leaderboard: { columns, rows },
     fantasy,
@@ -465,6 +443,7 @@ function backupPlay(p: SourceDoc): ArchiveBackupPlay {
 /** Full export. Built from allowlists only, so private fields cannot slip in. */
 export function buildBackup(src: ArchiveSource, results: TournamentArchive): TournamentArchiveBackup {
   const cfg = src.trackerConfig;
+  const engine = requireEngine(src.tournament.engine);
   const rr = src.tournament.roundRobinScheduleConfig;
   const schedule = rr && typeof rr === "object"
     ? Object.fromEntries(
@@ -479,10 +458,11 @@ export function buildBackup(src: ArchiveSource, results: TournamentArchive): Tou
     raw: {
       settings: {
         statTrackerId: str(src.tournament.statTrackerId),
-        standings: resolveStandingsConfig(src.tournament.standingsConfig),
+        engine: engineRefOf(engine),
+        standings: engine.standings.resolveConfig(src.tournament.standingsConfig),
         playoffs: src.tournament.playoffConfig ? resolvePlayoffConfig(src.tournament.playoffConfig) : null,
         schedule,
-        tracker: cfg ? { sport: cfg.sport, stats: cfg.stats, colors: cfg.colors, setRules: cfg.setRules } : null,
+        tracker: cfg ? { sport: cfg.sport, stats: cfg.stats, colors: cfg.colors, ...engine.backupRules(cfg) } : null,
         fantasy: src.fantasyConfig
           ? { teamSize: num(src.fantasyConfig.teamSize) || null, maxBudget: num(src.fantasyConfig.maxBudget) || null }
           : null,
@@ -514,32 +494,16 @@ function statMismatches(src: ArchiveSource): string[] {
     }
   }
 
-  const teams = new Map(src.teams.map((t) => [t.id, { wins: 0, losses: 0, setsWon: 0, setsLost: 0, pointsFor: 0, pointsAgainst: 0 }]));
+  const engine = requireEngine(src.tournament.engine);
+  const teams = new Map(src.teams.map((t) => [t.id, engine.emptyTotals()]));
   for (const m of src.matches) {
-    const a = teams.get(m.teamAId);
-    const b = teams.get(m.teamBId);
-    if (!a || !b || m.status === "UPCOMING" || !m.status) continue;
-    const sets: any[] = Array.isArray(m.setScores) ? m.setScores : [];
-    const upTo = m.status === "COMPLETED" ? sets.length : Math.min((m.currentSet ?? 1) - 1, sets.length);
-    for (const s of sets.slice(0, upTo)) {
-      if (num(s?.a) > num(s?.b)) { a.setsWon++; b.setsLost++; }
-      else if (num(s?.b) > num(s?.a)) { b.setsWon++; a.setsLost++; }
-    }
-    if (m.status === "COMPLETED" && (m.winnerTeamId === m.teamAId || m.winnerTeamId === m.teamBId)) {
-      const [w, l] = m.winnerTeamId === m.teamAId ? [a, b] : [b, a];
-      w.wins++;
-      l.losses++;
-    }
-    for (const p of src.plays[m.id] ?? []) {
-      if (p.deleted || !side(p.pointTo)) continue;
-      const delta = typeof p.delta === "number" ? p.delta : 1;
-      const [f, g] = p.pointTo === "A" ? [a, b] : [b, a];
-      f.pointsFor += delta;
-      g.pointsAgainst += delta;
+    for (const [id, add] of Object.entries(engine.matchTotals(m))) {
+      const into = teams.get(id);
+      if (into) addTeamTotals(into, add);
     }
   }
   const stored = new Map(src.teamStats.map((s) => [s.id, s]));
-  const names: Record<string, string> = { wins: "Wins", losses: "Losses", setsWon: "Sets won", setsLost: "Sets lost", pointsFor: "Points for", pointsAgainst: "Points against" };
+  const names = engine.teamTotalLabels;
   for (const t of src.teams) {
     const expected = teams.get(t.id)!;
     const actual = stored.get(t.id) ?? ({} as SourceDoc);
@@ -563,6 +527,9 @@ export function reviewArchive(src: ArchiveSource, now = Date.now()): ArchiveRevi
 
   const unfinished = matches.filter((m) => !m.completed);
   if (unfinished.length) flag("unfinished", `${plural(unfinished.length, "match is", "matches are")} unfinished.`, unfinished.map((m) => `${name(m.id)} (${m.status})`));
+  const engine = requireEngine(src.tournament.engine);
+  const undecided = src.matches.filter((m) => m.status === "COMPLETED" && !engine.resolveWinner(m));
+  if (undecided.length) flag("undecided", `${plural(undecided.length, "finished match has", "finished matches have")} no winner and won't count as a win or loss.`, undecided.map((m) => name(m.id)));
   const open = src.locks.filter((l) => !l.releasedAt && (toMillis(l.expiresAt) ?? 0) > now);
   if (open.length) flag("locks", `${plural(open.length, "tablet session is", "tablet sessions are")} still open.`, open.map((l) => name(l.matchId)));
   const simulated = Object.entries(src.plays).filter(([, ps]) => ps.some((p) => p.simulated === true && !p.deleted));
@@ -571,7 +538,7 @@ export function reviewArchive(src: ArchiveSource, now = Date.now()): ArchiveRevi
   if (resolved.mismatches.length) flag("bracket", "Some recorded playoff matches differ from the saved bracket. The recorded teams will be used.", resolved.mismatches);
   if (!src.trackerConfig && src.playerStats.length) flag("config", "Tracker settings are missing, so the leaderboard will be empty.");
   const diffs = statMismatches(src);
-  if (diffs.length) flag("stats", `${plural(diffs.length, "stat record doesn't", "stat records don't")} match the play history. The recorded numbers will be kept.`, diffs);
+  if (diffs.length) flag("stats", `${plural(diffs.length, "stat record doesn't", "stat records don't")} match the play history. Standings use the match results, and the leaderboard keeps the recorded numbers.`, diffs);
 
   return {
     title: src.title,

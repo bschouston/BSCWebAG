@@ -4,7 +4,6 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import {
-  tryGetSportContainerBySport,
   normalizeTrackerConfig,
   statKeyFromLabel,
   type SetRules,
@@ -72,13 +71,10 @@ export default function SportSettingsPage({
   const { sport } = use(params);
   const { user, profile, loading } = useAuth();
 
-  const builtIn = tryGetSportContainerBySport(sport);
   const canManage = profileCanManageTrackerSports(profile);
 
-  const [sportDef, setSportDef] = useState<{ name: string } | null>(
-    builtIn ? { name: builtIn.name } : null
-  );
-  const [registryChecked, setRegistryChecked] = useState(!!builtIn);
+  const [sportDef, setSportDef] = useState<{ name: string } | null>(null);
+  const [registryChecked, setRegistryChecked] = useState(false);
 
   const [busy, setBusy] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -117,11 +113,6 @@ export default function SportSettingsPage({
   );
 
   useEffect(() => {
-    if (builtIn) {
-      setSportDef({ name: builtIn.name });
-      setRegistryChecked(true);
-      return;
-    }
     if (!user) return;
     let cancelled = false;
     (async () => {
@@ -145,7 +136,7 @@ export default function SportSettingsPage({
     return () => {
       cancelled = true;
     };
-  }, [builtIn, user, sport]);
+  }, [user, sport]);
 
   const applyConfig = (config: TrackerConfig) => {
     const { config: normalized } = normalizeTrackerConfig(config);
@@ -175,7 +166,7 @@ export default function SportSettingsPage({
     });
     setGridColumns(config.layout.playerGridColumns);
     setPlayerLayout(config.layout.playerLayout ?? "grid");
-    setSetRules(config.setRules);
+    setSetRules(config.setRules ?? null);
   };
 
   useEffect(() => {
@@ -199,7 +190,7 @@ export default function SportSettingsPage({
     };
     void run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, user, canManage, sport]);
+  }, [loading, user, canManage, sport, sportDef]);
 
   const updateStat = (index: number, patch: Partial<StatRow>) => {
     setStats((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));

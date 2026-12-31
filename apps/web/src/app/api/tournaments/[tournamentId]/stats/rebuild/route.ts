@@ -2,7 +2,7 @@ import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
-import { rebuildTournamentAggregates } from "@/lib/tournament-stats-rebuild";
+import { rebuildTournamentAggregates, tournamentErrorResponse } from "@bsc/shared/server";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,9 @@ export async function POST(
     return NextResponse.json({ ok: true, ...result });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to rebuild stats";
-    const status = message === "Tournament not found" || message === "Tracker config not found" ? 404 : 500;
+    const status = message === "Tournament not found" ? 404 : 500;
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
     console.error("Rebuild stats error:", err);
     return NextResponse.json({ error: message }, { status });
   }

@@ -17,7 +17,7 @@ import {
   type SchedulerDivision,
   type SchedulerTeam,
 } from "@/lib/round-robin-scheduler";
-import { deleteUpcomingMatchesBulk } from "@/lib/tournament-stats-rebuild";
+import { deleteUnplayedMatches } from "@bsc/shared/server";
 
 export const dynamic = "force-dynamic";
 
@@ -395,9 +395,7 @@ export async function POST(
   }
 
   // Unplayed upcoming matches contribute no stats — skip expensive rebuild.
-  await deleteUpcomingMatchesBulk(adminDb, tournamentId, replaceableIds, {
-    rebuild: false,
-  });
+  await deleteUnplayedMatches(adminDb, tournamentId, replaceableIds);
 
   const generationId = randomUUID();
   const now = Timestamp.now();

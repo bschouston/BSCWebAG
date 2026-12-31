@@ -1,6 +1,6 @@
 import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
-import { MISSING_STAT_TRACKER_MESSAGE, readStatTrackerId } from "@bsc/shared";
+import { loadScoringContext, tournamentErrorResponse } from "@bsc/shared/server";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
 import {
   requireTracker,
@@ -8,7 +8,6 @@ import {
 } from "../../../../../../../lib/server-auth";
 import { checkPasscode } from "../../../../../../../lib/tracker-config-server";
 import { isValidPasscodeFormat } from "../../../../../../../lib/passcode";
-import { sportFromStatTrackerId } from "../../../../../../../lib/match-edit";
 import { logTrackerMatchAction } from "../../../../../../../lib/tracker-audit";
 
 export const dynamic = "force-dynamic";
@@ -76,17 +75,14 @@ export async function POST(
       return NextResponse.json({ error: "Passcode must be 4 digits" }, { status: 400 });
     }
 
-    const tournamentSnap = await tournamentRef.get();
-    if (!tournamentSnap.exists) {
-      return NextResponse.json({ error: "Tournament not found" }, { status: 404 });
+    let sport: string;
+    try {
+      sport = (await loadScoringContext(adminDb, tournamentId)).sport;
+    } catch (err) {
+      const refused = tournamentErrorResponse(err);
+      if (refused) return refused;
+      throw err;
     }
-    const statTrackerId = readStatTrackerId(
-      (tournamentSnap.data() as { statTrackerId?: unknown } | undefined)?.statTrackerId
-    );
-    if (!statTrackerId) {
-      return NextResponse.json({ error: MISSING_STAT_TRACKER_MESSAGE }, { status: 409 });
-    }
-    const sport = sportFromStatTrackerId(statTrackerId);
 
     const check = await checkPasscode(sport, body.passcode);
     if (!check.ok) {

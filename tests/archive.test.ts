@@ -4,21 +4,23 @@ import { describe, expect, it } from "vitest";
 import {
   ARCHIVE_CSV_SECTIONS, archiveToCsv, parseArchive, removePersonFromArchive, toPublicArchive,
 } from "../packages/shared/src/archive";
-import { defaultVolleyballTrackerConfig, generateDoubleEliminationBracket, listAllBracketMatches, normalizeTrackerConfig } from "../packages/shared/src/index";
+import { engineRefOf, generateDoubleEliminationBracket, listAllBracketMatches, parseTrackerConfig, requireEngine } from "../packages/shared/src/index";
+import { defaultVolleyballTrackerConfig, volleyballContainer } from "../packages/shared/src/sport-containers/volleyball";
 import { buildArchive, buildBackup, reviewArchive, type ArchiveOptions, type ArchiveSource } from "../apps/web/src/lib/archive/build";
 import { ageOn, isBlockedProfileField } from "../apps/web/src/lib/archive/privacy";
 import { splitChunks } from "../apps/web/src/lib/archive/storage";
 import { ROOT, rel, walk } from "./route-inventory";
 
-const config = normalizeTrackerConfig(defaultVolleyballTrackerConfig()).config;
+const engine = engineRefOf(volleyballContainer.engine);
+const config = parseTrackerConfig(defaultVolleyballTrackerConfig(), requireEngine(engine), volleyballContainer).config;
 const opts: ArchiveOptions = { title: "Summer Cup", notes: "MVP: Alice Archer", extraFieldIds: [] };
 const NOW = new Date("2026-08-01T00:00:00Z");
 
 function source(over: Partial<ArchiveSource> = {}): ArchiveSource {
   const teams = ["ta", "tb", "tc", "td"].map((id, i) => ({ id, name: `Team ${id}`, color: "#123456", divisionId: i < 2 ? "d1" : "d2" }));
   return {
-    id: "cup", title: "Cup", sportName: "Volleyball", container: null, trackerConfig: config, rawTrackerStats: config.stats,
-    tournament: { startDate: "2026-07-25T13:00:00.000Z", endDate: "2026-07-26T23:00:00.000Z", createdBy: "secret-uid", standingsConfig: { manualOrder: ["tb", "ta", "tc", "td"] } },
+    id: "cup", title: "Cup", sportName: "Volleyball", trackerConfig: config, rawTrackerStats: config.stats,
+    tournament: { engine, startDate: "2026-07-25T13:00:00.000Z", endDate: "2026-07-26T23:00:00.000Z", createdBy: "secret-uid", standingsConfig: { manualOrder: ["tb", "ta", "tc", "td"] } },
     teams,
     divisions: [{ id: "d1", name: "A" }, { id: "d2", name: "B" }],
     players: [
@@ -74,6 +76,14 @@ describe("archive builder", () => {
     expect(division()).toEqual(["ta", "tb"]);
   });
 
+  it("records the engine in backups and refuses a missing one", () => {
+    const src = source();
+    expect((buildBackup(src, buildArchive(src, opts, NOW)) as any).raw.settings.engine).toEqual(engine);
+    delete src.tournament.engine;
+    expect(() => buildArchive(src, opts, NOW)).toThrow(/no scoring engine/);
+    expect(() => reviewArchive(src)).toThrow(/no scoring engine/);
+  });
+
   it("flags problems for review", () => {
     const src = source();
     expect(reviewArchive(src).flags.map((f) => f.id)).toEqual(["champion"]);
@@ -107,7 +117,7 @@ describe("archive builder", () => {
   it("keeps only chosen, safe extra fields and hides them publicly", () => {
     const fields = [["pos", "Position"], ["f2", "Contact number"], ["f3", "Born"], ["f4", "Nickname"], ["f5", "City"], ["f6", "Secret"]].map(([id, label]) => ({ id, label, visibility: id === "f6" ? "private" : "public" }));
     const src = source({
-      tournament: { playerProfile: { nameFieldIds: ["n"], portraitFieldId: "pic", fields } },
+      tournament: { engine, playerProfile: { nameFieldIds: ["n"], portraitFieldId: "pic", fields } },
       formFieldTypes: { f3: "date" },
       players: [{ id: "p1", displayName: "Alice Archer", teamId: "ta", portraitUrl: "https://img.test/p.jpg", profile: [
         { id: "pos", label: "Position", value: "Setter" }, { id: "f2", label: "Contact number", value: "x" }, { id: "f3", label: "Born", value: "x" },

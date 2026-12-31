@@ -6,9 +6,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./tournament-guard": "./src/tournament-guard.ts",
-    "./archive": "./src/archive.ts"
+    "./archive": "./src/archive.ts",
+    "./server": "./src/server.ts"
   },
   "dependencies": {
+    "firebase-admin": "^13.7.0",
     "zod": "^4.3.6"
   }
 }

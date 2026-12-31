@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listSportContainers } from "@bsc/shared";
+import { engineForModule, engineSummary, listSportContainers } from "@bsc/shared";
+import { getAdminDb } from "../../../lib/firebase/admin";
 import { requireTrackerAdmin } from "../../../lib/server-auth";
 import {
   createSportTracker,
   listRegisteredTrackers,
-} from "../../../lib/sport-tracker-registry";
+} from "@bsc/shared/server";
 
 export const dynamic = "force-dynamic";
 
@@ -13,14 +14,14 @@ export async function GET(req: NextRequest) {
   if (error) return error;
 
   try {
-    const trackers = await listRegisteredTrackers();
+    const trackers = await listRegisteredTrackers(getAdminDb());
     const containerTypes = listSportContainers().map((c) => ({
       containerType: c.sport,
       name: c.name,
-      matchFormat: c.matchFormat,
+      engine: engineSummary(engineForModule(c)),
       defaultSport: c.sport,
       defaultId: c.id,
-      periodLabel: c.periodLabel,
+      version: c.version,
     }));
     return NextResponse.json({ trackers, containerTypes });
   } catch (err) {
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-    const tracker = await createSportTracker({
+    const tracker = await createSportTracker(getAdminDb(), {
       containerType: String(body.containerType ?? ""),
       name: String(body.name ?? ""),
       sport: body.sport,
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
     const status =
       message.includes("already exists") ||
       message.includes("already used") ||
-      message.includes("Unknown container") ||
+      message.includes("Unknown scoring type") ||
       message.includes("required") ||
       message.includes("Sport slug")
         ? 400

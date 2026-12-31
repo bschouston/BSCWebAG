@@ -9,7 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-type TrackerOption = { id: string; name: string; sport: string };
+import type { EngineSummary } from "@bsc/shared";
+import { ScoringHelp } from "@/components/admin/scoring-help";
+
+type TrackerOption = { id: string; name: string; sport: string; engine: EngineSummary | null };
 
 export default function NewTournamentPage() {
   const router = useRouter();
@@ -38,7 +41,7 @@ export default function NewTournamentPage() {
         if (cancelled) return;
         const trackers = (data.trackers ?? []) as TrackerOption[];
         setTrackerOptions(trackers);
-        if (trackers[0]?.id) setStatTrackerId(trackers[0].id);
+        if (trackers.length === 1) setStatTrackerId(trackers[0].id);
       } catch (e: any) {
         if (!cancelled) setError(e?.message ?? "Failed to load trackers");
       } finally {
@@ -131,6 +134,7 @@ export default function NewTournamentPage() {
                 trackers.
               </p>
             )}
+            <ScoringHelp engine={trackerOptions.find((t) => t.id === statTrackerId)?.engine} />
           </div>
 
           {error && <p className="text-sm text-destructive">{error}</p>}

@@ -13,10 +13,11 @@ import {
   hasUnpublishedReadySlots,
   isPlayoffBracketComplete,
   materializePlayoffStructure,
-  rankStandings,
+  buildStandings,
+  engineRefOf,
+  requireEngine,
   resolvePlayoffChampion,
   resolvePlayoffConfig,
-  resolveStandingsConfig,
   type PlayoffBracketDoc,
   type PlayoffBracketStructure,
   type PlayoffConfig,
@@ -28,7 +29,7 @@ import { PlayoffBracketPreview } from "@/components/admin/playoff-bracket-previe
 import type { PublishedPlayoffMatchInfo } from "@/components/tournament/playoff-bracket-view";
 import {
   ConfirmTypeDeleteDialog,
-  matchDeleteConsequences,
+  playoffMatchDeleteConsequences,
   playoffsClearConsequences,
 } from "@/components/tournament/confirm-type-delete-dialog";
 import { Button } from "@/components/ui/button";
@@ -74,15 +75,6 @@ function mergePresetIdFromFraction(fraction: number): string {
 }
 
 type TeamRow = { id: string; name: string; color?: string | null };
-type TeamStatsRow = {
-  id: string;
-  wins?: number;
-  losses?: number;
-  setsWon?: number;
-  setsLost?: number;
-  pointsFor?: number;
-  pointsAgainst?: number;
-};
 type MatchRow = {
   id: string;
   status: string;
@@ -197,7 +189,7 @@ export default function PlayoffsPage({
   );
 
   const [teams, setTeams] = useState<TeamRow[]>([]);
-  const [teamStats, setTeamStats] = useState<TeamStatsRow[]>([]);
+  const [engineRef, setEngineRef] = useState<unknown>(null);
   const [matches, setMatches] = useState<MatchRow[]>([]);
   const [standingsConfigRaw, setStandingsConfigRaw] = useState<unknown>(undefined);
 
@@ -250,6 +242,7 @@ export default function PlayoffsPage({
 
       const cfg = resolvePlayoffConfig(tData?.tournament?.playoffConfig);
       setConfig(cfg);
+      setEngineRef(engineRefOf(requireEngine(tData?.tournament?.engine)));
       setStandingsConfigRaw(tData?.tournament?.standingsConfig);
       setEnableStatTrackingTeams(tData?.tournament?.enableStatTrackingTeams === true);
 
@@ -261,12 +254,6 @@ export default function PlayoffsPage({
         })
       );
       setTeams(loadedTeams);
-      setTeamStats(
-        (statsData.teamStats ?? []).map((s: TeamStatsRow & { id: string }) => ({
-          ...s,
-          id: s.id,
-        }))
-      );
       const loadedMatches = (statsData.matches ?? []) as MatchRow[];
       setMatches(loadedMatches);
 
@@ -357,21 +344,9 @@ export default function PlayoffsPage({
   }, [user, load]);
 
   const standingsOrdered = useMemo(() => {
-    return rankStandings({
-      teams: teams.map((t) => ({ id: t.id, name: t.name })),
-      teamStats: teamStats.map((s) => ({
-        teamId: s.id,
-        wins: s.wins,
-        losses: s.losses,
-        setsWon: s.setsWon,
-        setsLost: s.setsLost,
-        pointsFor: s.pointsFor,
-        pointsAgainst: s.pointsAgainst,
-      })),
-      matches,
-      config: resolveStandingsConfig(standingsConfigRaw),
-    });
-  }, [teams, teamStats, matches, standingsConfigRaw]);
+    if (!engineRef) return [];
+    return buildStandings({ engine: engineRef, teams, matches, config: standingsConfigRaw });
+  }, [engineRef, teams, matches, standingsConfigRaw]);
 
   /** Feeder template + completed results, then deferred reseed reshuffle for concrete rounds. */
   const displayStructure = useMemo(() => {
@@ -818,7 +793,7 @@ export default function PlayoffsPage({
           <CardTitle>Playoff configuration</CardTitle>
           <CardDescription>
             Hybrid double elimination (ported from the Sheets schedule maker). Seeds default to
-            current standings order; reorder after generating if needed.
+            pool play standings order; reorder after generating if needed.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -1218,7 +1193,7 @@ export default function PlayoffsPage({
             ? `Status: ${pendingDeletePublished.status ?? "UPCOMING"}. Removes this published match from the schedule and unpublishes its bracket slot. This cannot be undone.`
             : "This cannot be undone."
         }
-        consequences={matchDeleteConsequences()}
+        consequences={playoffMatchDeleteConsequences()}
         destructiveHint={
           pendingDeletePublished &&
           (pendingDeletePublished.status === "COMPLETED" ||
@@ -1242,7 +1217,7 @@ export default function PlayoffsPage({
           publishedPlayoffs.some(
             (p) => p.status === "COMPLETED" || (p.playSeq ?? 0) > 0
           )
-            ? "One or more published playoff matches have recorded results. Deleting playoffs permanently removes those results and recalculates standings and stats."
+            ? "One or more published playoff matches have recorded results. Deleting playoffs removes those results and recalculates stats. You can restore them from the Schedule tab."
             : null
         }
         confirmLabel="Delete playoffs"

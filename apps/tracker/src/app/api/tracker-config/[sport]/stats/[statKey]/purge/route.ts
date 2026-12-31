@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
 import { requireTrackerAdmin } from "../../../../../../../lib/server-auth";
-import { getOrSeedTrackerConfig, isKnownSport } from "../../../../../../../lib/tracker-config-server";
+import { getTrackerConfig, isKnownSport } from "../../../../../../../lib/tracker-config-server";
 import {
   purgeStatFromSport,
   STAT_PURGE_DISABLED,
@@ -31,14 +31,14 @@ export async function POST(
   }
 
   try {
-    const config = await getOrSeedTrackerConfig(sport);
+    const config = await getTrackerConfig(sport);
     const stat = config.stats.find((s) => s.key === statKey);
     if (!stat) {
       return NextResponse.json({ error: "Stat not found" }, { status: 404 });
     }
 
     const result = await purgeStatFromSport(getAdminDb(), sport, statKey, user.uid);
-    const nextConfig = await getOrSeedTrackerConfig(sport);
+    const nextConfig = await getTrackerConfig(sport);
 
     return NextResponse.json({
       ok: true,

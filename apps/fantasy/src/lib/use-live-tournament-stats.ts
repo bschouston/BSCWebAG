@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
+  getDoc,
   doc,
   onSnapshot,
   type DocumentData,
@@ -13,7 +14,6 @@ import {
   livePageTitle,
   readStatTrackerId,
   registrationNavTitle,
-  sportFromStatTrackerId,
   trackerConfigLeaderboardColumns,
   type LeaderboardColumnDef,
   type TrackerConfig,
@@ -138,19 +138,27 @@ export function useLiveTournamentStats(tournamentId: string | undefined) {
       setConfig(null);
       return;
     }
-    const sport = sportFromStatTrackerId(statTrackerId);
-    if (!sport) {
-      setConfig(null);
-      return;
-    }
-    const unsub = onSnapshot(doc(db, "trackerConfigs", sport), (snap) => {
-      if (!snap.exists()) {
-        setConfig(null);
-        return;
-      }
-      setConfig(snap.data() as TrackerConfig);
-    });
-    return () => unsub();
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+    getDoc(doc(db, "sportTrackers", statTrackerId))
+      .then((reg) => {
+        if (cancelled) return;
+        const sport = reg.data()?.sport;
+        if (typeof sport !== "string" || !sport) {
+          setConfig(null);
+          return;
+        }
+        unsub = onSnapshot(doc(db, "trackerConfigs", sport), (snap) => {
+          setConfig(snap.exists() ? (snap.data() as TrackerConfig) : null);
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setConfig(null);
+      });
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, [statTrackerId]);
 
   useEffect(() => {

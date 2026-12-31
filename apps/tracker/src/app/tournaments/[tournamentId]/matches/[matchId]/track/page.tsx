@@ -14,14 +14,20 @@ import {
 } from "firebase/firestore";
 import { Check, Lock, LockOpen, Minus, Plus, Trash2, WifiOff } from "lucide-react";
 import {
-  DEFAULT_SET_RULES,
+  findEngine,
+  getActiveUnlock,
+  MISSING_STAT_TRACKER_MESSAGE,
+  parseTrackerConfig,
+  readStatTrackerId,
+  tryGetContainerModule,
+  unlockCoversSet,
+  type EditUnlock,
+  type ScoringEngine,
+  type TrackerConfig,
   DEFAULT_TRACKER_COLORS,
   DEFAULT_TRACKER_LAYOUT,
-  isSetComplete,
   isTrackerStatVisible,
-  normalizeTrackerConfig,
   type PlayerLayout,
-  type SetRules,
   type StatCategory,
   type TrackerColors,
   type TrackerStat,
@@ -38,13 +44,6 @@ import {
 } from "@bsc/ui";
 import { db } from "@/lib/firebase/client";
 import { profileCanManageTrackerSports, useAuth } from "@/lib/auth-context";
-import {
-  getActiveUnlock,
-  sportFromStatTrackerId,
-  unlockCoversSet,
-  type EditUnlock,
-} from "@/lib/match-edit";
-
 type TeamKey = "A" | "B";
 
 type MatchDoc = {
@@ -149,7 +148,8 @@ export default function TrackPage({
   const [teamNames, setTeamNames] = useState<Record<string, string>>({});
   const [roster, setRoster] = useState<PlayerRow[]>([]);
   const [plays, setPlays] = useState<PlayRow[]>([]);
-  const [sport, setSport] = useState<string | null>(null);
+  const [scoring, setScoring] = useState<{ engine: ScoringEngine; config: TrackerConfig } | null>(null);
+  const [setupError, setSetupError] = useState<string | null>(null);
 
   const [stats, setStats] = useState<TrackerStat[]>([]);
   const [colors, setColors] = useState<TrackerColors>(DEFAULT_TRACKER_COLORS);
@@ -157,7 +157,6 @@ export default function TrackPage({
   const [playerLayout, setPlayerLayout] = useState<PlayerLayout>(
     DEFAULT_TRACKER_LAYOUT.playerLayout
   );
-  const [setRules, setSetRules] = useState<SetRules>(DEFAULT_SET_RULES);
 
   const [viewedSet, setViewedSet] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -270,43 +269,94 @@ export default function TrackPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, user, tournamentId, matchId, teamKey, skipTeamLock]);
 
-  // Tournament doc -> sport (for the tracker config subscription).
+  // Tournament doc -> engine and registered tracker -> that sport's settings.
   useEffect(() => {
     if (!user) return;
-    return onSnapshot(doc(db, "tournaments", tournamentId), (snap) => {
-      const id = (snap.data() as any)?.statTrackerId;
-      if (id) setSport(sportFromStatTrackerId(String(id)));
-    });
-  }, [user, tournamentId]);
+    let stopTracker: (() => void) | undefined;
+    let stopConfig: (() => void) | undefined;
+    let loadedKey: string | null = null;
+    const stop = () => {
+      stopTracker?.();
+      stopConfig?.();
+      stopTracker = stopConfig = undefined;
+    };
+    const fail = (message: string) => {
+      setScoring(null);
+      setStats([]);
+      setSetupError(message);
+    };
+    const loadFailed = () => fail("Tracker settings could not be loaded. Reload the page to try again.");
 
-  // Global tracker config: stats, colors, layout, set rules stream live.
-  useEffect(() => {
-    if (!user || !sport) return;
-    return onSnapshot(doc(db, "trackerConfigs", sport), (snap) => {
-      const data = snap.data() as any;
-      if (!data) return;
-      const raw = {
-        sport,
-        stats: Array.isArray(data.stats) ? data.stats : [],
-        colors: data.colors ?? DEFAULT_TRACKER_COLORS,
-        layout: data.layout ?? DEFAULT_TRACKER_LAYOUT,
-        setRules: data.setRules ?? DEFAULT_SET_RULES,
-      };
-      const { config } = normalizeTrackerConfig(raw as any);
-      setStats([...config.stats].sort((a, b) => a.order - b.order));
-      setColors({
-        ...DEFAULT_TRACKER_COLORS,
-        ...config.colors,
-        positive_points:
-          config.colors.positive_points ||
-          config.colors.positive_scoring ||
-          DEFAULT_TRACKER_COLORS.positive_points,
-      });
-      if (config.layout?.playerGridColumns) setGridColumns(config.layout.playerGridColumns);
-      setPlayerLayout(config.layout?.playerLayout === "rows" ? "rows" : "grid");
-      if (config.setRules) setSetRules(config.setRules);
-    });
-  }, [user, sport]);
+    const stopTournament = onSnapshot(
+      doc(db, "tournaments", tournamentId),
+      (snap) => {
+        const data = snap.data();
+        if (!data) {
+          stop();
+          loadedKey = null;
+          return fail("Tournament not found");
+        }
+        const trackerId = readStatTrackerId(data.statTrackerId);
+        const key = JSON.stringify([trackerId, data.engine ?? null]);
+        if (key === loadedKey) return;
+        loadedKey = key;
+        stop();
+        if (!trackerId) return fail(MISSING_STAT_TRACKER_MESSAGE);
+        const { engine, error: engineError } = findEngine(data.engine);
+        if (!engine) return fail(engineError);
+
+        stopTracker = onSnapshot(
+          doc(db, "sportTrackers", trackerId),
+          (trackerSnap) => {
+            stopConfig?.();
+            stopConfig = undefined;
+            const tracker = trackerSnap.data();
+            if (!tracker) {
+              return fail(`Tracker "${trackerId}" is not registered.`);
+            }
+            const sport = typeof tracker.sport === "string" ? tracker.sport : "";
+            if (!sport) return fail(`Tracker "${trackerId}" has no sport.`);
+            const sportModule = tryGetContainerModule(String(tracker.containerType ?? ""));
+
+            stopConfig = onSnapshot(
+              doc(db, "trackerConfigs", sport),
+              (configSnap) => {
+                if (!configSnap.exists()) {
+                  return fail(`Tracker settings for "${tracker.name || sport}" are missing.`);
+                }
+                let config: TrackerConfig;
+                try {
+                  config = parseTrackerConfig(configSnap.data(), engine, sportModule).config;
+                } catch (err) {
+                  return fail(err instanceof Error ? err.message : "Tracker settings are invalid.");
+                }
+                setScoring({ engine, config });
+                setSetupError(null);
+                setStats([...config.stats].sort((a, b) => a.order - b.order));
+                setColors({
+                  ...DEFAULT_TRACKER_COLORS,
+                  ...config.colors,
+                  positive_points:
+                    config.colors.positive_points ||
+                    config.colors.positive_scoring ||
+                    DEFAULT_TRACKER_COLORS.positive_points,
+                });
+                setGridColumns(config.layout.playerGridColumns);
+                setPlayerLayout(config.layout.playerLayout === "rows" ? "rows" : "grid");
+              },
+              loadFailed
+            );
+          },
+          loadFailed
+        );
+      },
+      loadFailed
+    );
+    return () => {
+      stopTournament();
+      stop();
+    };
+  }, [user, tournamentId]);
 
   // Realtime match doc — this is what syncs the opponent tablet's points here.
   useEffect(() => {
@@ -469,14 +519,9 @@ export default function TrackPage({
 
   // Set-point prompt on the live set. If awarding this set gives a team
   // enough sets to win, the match is decided and we prompt End match instead.
-  const liveScore = setScores[currentSet - 1] ?? { a: 0, b: 0 };
-  const setPointReached =
-    status === "IN_PROGRESS" && isSetComplete(liveScore.a, liveScore.b, currentSet, setRules);
-  const liveLeader = liveScore.a > liveScore.b ? "A" : liveScore.b > liveScore.a ? "B" : null;
-  const prospectiveSetsA = (match?.scoreA ?? 0) + (liveLeader === "A" ? 1 : 0);
-  const prospectiveSetsB = (match?.scoreB ?? 0) + (liveLeader === "B" ? 1 : 0);
-  const matchDecided =
-    setPointReached && Math.max(prospectiveSetsA, prospectiveSetsB) >= setRules.setsToWin;
+  const live = scoring ? scoring.engine.liveState(match ?? {}, scoring.config) : null;
+  const setPointReached = live?.periodTargetReached ?? false;
+  const matchDecided = live?.periodDecidesMatch ?? false;
 
   /** Tap-to-record: queue serializes rapid taps so none are dropped. */
   const recordTap = (playerId: string | null, statKey: string) => {
@@ -535,29 +580,9 @@ export default function TrackPage({
   const lifecycle = async (action: "start" | "end_set" | "complete") => {
     if (action === "end_set" && !window.confirm("End the current set?")) return;
     if (action === "complete") {
-      let scoreA = match?.scoreA ?? 0;
-      let scoreB = match?.scoreB ?? 0;
-      const setsAwarded = scoreA + scoreB;
-      // Only fold the live set if it has not already been counted into set wins
-      // (e.g. after End set produced 2–0 without opening set 3).
-      if (
-        liveScore &&
-        liveScore.a !== liveScore.b &&
-        setsAwarded < currentSet
-      ) {
-        if (liveScore.a > liveScore.b) scoreA += 1;
-        else scoreB += 1;
-      }
-      if (scoreA === scoreB) {
-        window.alert(
-          "This match can't be ended yet — the set score is tied. Finish the deciding set first."
-        );
-        return;
-      }
-      if (Math.max(scoreA, scoreB) < setRules.setsToWin) {
-        window.alert(
-          `This match can't be ended yet — a team needs ${setRules.setsToWin} sets to win (currently ${scoreA}–${scoreB}).`
-        );
+      if (!live) return;
+      if (live.completeBlock) {
+        window.alert(live.completeBlock);
         return;
       }
       if (!window.confirm("End the match? This finalizes standings.")) return;
@@ -640,13 +665,12 @@ export default function TrackPage({
     return forSet.slice(0, 25);
   }, [plays, activeSet, viewOnly, status]);
 
-  const totalSets = setRules.totalSets;
   const unlockRemainingSec = activeUnlock
     ? Math.max(0, Math.ceil((activeUnlock.expiresAt - nowTick) / 1000))
     : 0;
 
   const scoreboardProps = {
-    totalSets,
+    totalSets: live?.periods ?? 0,
     setScores,
     currentSet,
     activeSet,
@@ -772,12 +796,12 @@ export default function TrackPage({
     </Dialog>
   );
 
-  if (lockState === "lost") {
+  if (lockState === "lost" || setupError) {
     return (
       <main className="max-w-xl mx-auto p-6 space-y-4">
         <h1 className="text-2xl font-extrabold tracking-tight">Tracking unavailable</h1>
         <p className="text-destructive">
-          {error ?? "Another tablet holds the lock for this team."}
+          {setupError ?? error ?? "Another tablet holds the lock for this team."}
         </p>
         <Button variant="outline" asChild>
           <Link href={`/tournaments/${tournamentId}/matches/${matchId}`}>
@@ -786,6 +810,10 @@ export default function TrackPage({
         </Button>
       </main>
     );
+  }
+
+  if (!live) {
+    return <main className="max-w-xl mx-auto p-6 text-muted-foreground">Loading…</main>;
   }
 
   return (
