@@ -1,5 +1,5 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
-import { checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
+import { captureActionRef, checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, parseCaptureActionId, replayedCaptureResult, scoringErrorResponse, storeCaptureAction, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
@@ -15,6 +15,7 @@ const BodySchema = z.object({
   /** +1 or -1 for the tracked team's points in the target set. */
   delta: z.union([z.literal(1), z.literal(-1)]),
   setNumber: z.number().int().min(1).optional(),
+  actionId: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/).optional(),
 });
 
 /**
@@ -54,11 +55,17 @@ export async function POST(
   }
   const { engine, statsByKey } = ctx;
 
+    const actionId = parseCaptureActionId(parsed.data.actionId);
+    const actionRef = actionId ? captureActionRef(matchRef, actionId) : null;
     const result = await adminDb.runTransaction(async (t) => {
-      const [lockSnap, matchSnap] = await Promise.all([
+      const [lockSnap, matchSnap, actionSnap] = await Promise.all([
         t.get(lockRef), t.get(matchRef),
+        actionRef ? t.get(actionRef) : Promise.resolve(null),
         assertTournamentWritable(adminDb, tournamentId, "capture", t),
       ]);
+
+      const replayed = replayedCaptureResult(actionSnap);
+      if (replayed) return { status: 200 as const, replayed: true as const, ...replayed };
 
       if (!matchSnap.exists) return { status: 404 as const, error: "Match not found" };
       const match = matchSnap.data() as any;
@@ -91,17 +98,24 @@ export async function POST(
       t.update(matchRef, { ...change.updates, ...frozenSetRulesPatch(match, ctx.config), lastPlayAt: now, playSeq: seq });
       writeTeamTotalsChange(t, tournamentRef, engine, match, change.next);
 
-      return {
-        status: 200 as const,
+      const payload = {
         setScores: engine.periods(change.next),
         points: change.points,
         playId: playRef.id,
         seq,
       };
+      storeCaptureAction(t, actionRef, payload, { kind: "score", teamKey, createdAt: now });
+      return {
+        status: 200 as const,
+        ...payload,
+      };
     });
 
     if (result.status !== 200) {
       return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+    if ("replayed" in result) {
+      return NextResponse.json(result);
     }
 
     void logTrackerMatchAction(adminDb, user, tournamentId, matchId, parsed.data.teamKey, "score_adjust", {

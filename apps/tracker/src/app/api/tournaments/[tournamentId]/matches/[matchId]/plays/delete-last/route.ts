@@ -1,5 +1,5 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
-import { checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
+import { captureActionRef, checkPeriodAccess, holdsLock, loadScoringContext, lockRef as teamLockRef, parseCaptureActionId, replayedCaptureResult, scoringErrorResponse, storeCaptureAction, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { TeamKeySchema, categoryCountsTowardPoints, frozenSetRulesPatch } from "@bsc/shared";
@@ -38,6 +38,7 @@ export async function POST(
   if (!requestedPlayId) {
     return NextResponse.json({ error: "playId is required" }, { status: 400 });
   }
+  const actionId = parseCaptureActionId(body?.actionId);
 
   const tournamentRef = adminDb.collection("tournaments").doc(tournamentId);
   let ctx: ScoringContext;
@@ -55,13 +56,18 @@ export async function POST(
   const now = Timestamp.now();
 
   try {
+    const actionRef = actionId ? captureActionRef(matchRef, actionId) : null;
     const result = await adminDb.runTransaction(async (t) => {
-      const [lockSnap, matchSnap, playSnap] = await Promise.all([
+      const [lockSnap, matchSnap, playSnap, actionSnap] = await Promise.all([
         t.get(lockRef),
         t.get(matchRef),
         t.get(matchRef.collection("plays").doc(requestedPlayId)),
+        actionRef ? t.get(actionRef) : Promise.resolve(null),
         assertTournamentWritable(adminDb, tournamentId, "capture", t),
       ]);
+
+      const replayed = replayedCaptureResult(actionSnap);
+      if (replayed) return { status: 200 as const, replayed: true as const, ...replayed };
 
       if (!matchSnap.exists) return { status: 404 as const, error: "Match not found" };
       const match = matchSnap.data() as any;
@@ -116,11 +122,16 @@ export async function POST(
         );
       }
 
-      return { status: 200 as const, deletedPlayId: playDoc.id, setScores };
+      const payload = { deletedPlayId: playDoc.id, setScores };
+      storeCaptureAction(t, actionRef, payload, { kind: "delete", teamKey, createdAt: now });
+      return { status: 200 as const, ...payload };
     });
 
     if (result.status !== 200) {
       return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+    if ("replayed" in result) {
+      return NextResponse.json(result);
     }
 
     void logTrackerMatchAction(adminDb, user, tournamentId, matchId, teamKey, "play_delete", {

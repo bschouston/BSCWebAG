@@ -44,6 +44,7 @@ import {
 } from "@bsc/ui";
 import { db } from "@/lib/firebase/client";
 import { profileCanManageTrackerSports, useAuth } from "@/lib/auth-context";
+import { useCaptureQueue } from "@/lib/use-capture-queue";
 type TeamKey = "A" | "B";
 
 type MatchDoc = {
@@ -165,7 +166,6 @@ export default function TrackPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
-  const [pendingTaps, setPendingTaps] = useState(0);
   const [flash, setFlash] = useState<string | null>(null);
 
   const [unlockDialogOpen, setUnlockDialogOpen] = useState(false);
@@ -175,7 +175,6 @@ export default function TrackPage({
   const [nowTick, setNowTick] = useState(Date.now());
 
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const tapChainRef = useRef<Promise<void>>(Promise.resolve());
   const adminAutoUnlockDoneRef = useRef(false);
   const releaseLockRef = useRef<(() => Promise<void>) | null>(null);
 
@@ -497,6 +496,21 @@ export default function TrackPage({
     lockState === "held" &&
     ((!viewedSetLocked && status === "IN_PROGRESS" && activeSet === currentSet) || viewedSetUnlocked);
 
+  const queueEnabled =
+    !viewOnly && !!user && (status !== "COMPLETED" || viewedSetUnlocked || editMode);
+  const {
+    pendingCount: pendingTaps,
+    enqueue,
+    waitForIdle,
+  } = useCaptureQueue({
+    enabled: queueEnabled,
+    tournamentId,
+    matchId,
+    teamKey,
+    user,
+    onError: setError,
+  });
+
   // This team's play history (latest first). Filtered to the active set in viewedPlays.
   // Higher limit so completed / multi-set matches still include earlier set point logs.
   useEffect(() => {
@@ -533,54 +547,42 @@ export default function TrackPage({
     setFlash(flashId);
     setTimeout(() => setFlash((f) => (f === flashId ? null : f)), 500);
     setError(null);
-    setPendingTaps((n) => n + 1);
 
-    const body: Record<string, unknown> = {
+    enqueue("play", `/api/tournaments/${tournamentId}/matches/${matchId}/plays`, {
       teamKey,
       entries: [{ playerId, statKey }],
-    };
-    if (viewedSetLocked) body.setNumber = activeSet;
-
-    tapChainRef.current = tapChainRef.current
-      .then(() => api(`/api/tournaments/${tournamentId}/matches/${matchId}/plays`, body))
-      .catch((e: any) => {
-        setError(e?.message ?? "Failed to record stat");
-      })
-      .finally(() => setPendingTaps((n) => Math.max(0, n - 1)));
+      setNumber: activeSet,
+    });
   };
 
-  const adjustScore = async (delta: 1 | -1) => {
+  const adjustScore = (delta: 1 | -1) => {
     if (!canAdjustScore) return;
-    setBusy(true);
     setError(null);
-    try {
-      const body: Record<string, unknown> = { teamKey, delta };
-      if (viewedSetLocked) body.setNumber = activeSet;
-      await api(`/api/tournaments/${tournamentId}/matches/${matchId}/score`, body);
-    } catch (e: any) {
-      setError(e?.message ?? "Failed to update score");
-    } finally {
-      setBusy(false);
-    }
+    enqueue("score", `/api/tournaments/${tournamentId}/matches/${matchId}/score`, {
+      teamKey,
+      delta,
+      setNumber: activeSet,
+    });
   };
 
   const deletePlay = async (playId: string) => {
-    setBusy(true);
     setError(null);
-    try {
-      await api(`/api/tournaments/${tournamentId}/matches/${matchId}/plays/delete-last`, {
-        teamKey,
-        setNumber: activeSet,
-        playId,
-      });
-    } catch (e: any) {
-      setError(e?.message ?? "Failed to delete stat");
-    } finally {
-      setBusy(false);
-    }
+    enqueue("delete", `/api/tournaments/${tournamentId}/matches/${matchId}/plays/delete-last`, {
+      teamKey,
+      setNumber: activeSet,
+      playId,
+    });
   };
 
   const lifecycle = async (action: "start" | "end_set" | "complete") => {
+    if (action !== "start") {
+      setBusy(true);
+      try {
+        await waitForIdle();
+      } finally {
+        setBusy(false);
+      }
+    }
     if (action === "end_set" && !window.confirm("End the current set?")) return;
     if (action === "complete") {
       if (!live) return;
@@ -606,6 +608,7 @@ export default function TrackPage({
     if (!window.confirm("Finish tracking and submit stats for this team?")) return;
     setBusy(true);
     try {
+      await waitForIdle();
       await releaseTeamLock();
     } catch {
       // lock may already be gone; still leave
@@ -616,6 +619,7 @@ export default function TrackPage({
   const finishEditing = async () => {
     setBusy(true);
     try {
+      await waitForIdle();
       await api(`/api/tournaments/${tournamentId}/matches/${matchId}/unlock`, {
         action: "relock",
       });
@@ -653,6 +657,7 @@ export default function TrackPage({
 
   const relock = async () => {
     try {
+      await waitForIdle();
       await api(`/api/tournaments/${tournamentId}/matches/${matchId}/unlock`, {
         action: "relock",
       });
@@ -750,6 +755,7 @@ export default function TrackPage({
     viewOnly,
     editMode,
     onBack: async () => {
+      await waitForIdle();
       await releaseTeamLock();
       window.location.assign(
         viewOnly
@@ -757,7 +763,10 @@ export default function TrackPage({
           : `/tournaments/${tournamentId}/matches/${matchId}`
       );
     },
-    onSignOut: signOut,
+    onSignOut: async () => {
+      await waitForIdle();
+      await signOut();
+    },
   };
 
   const unlockNeedsPasscode = !(canAdminBypassEdit && status === "COMPLETED");
