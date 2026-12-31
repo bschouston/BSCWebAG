@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { interpretTournamentListLoad } from "@bsc/shared";
 import { Button, Card, CardContent } from "@bsc/ui";
 import { TrackerShell } from "@/components/tracker-shell";
 import { useAuth } from "@/lib/auth-context";
@@ -12,8 +13,35 @@ export default function Home() {
   const { user, profile, loading, signOut } = useAuth();
   const [rows, setRows] = useState<TournamentRow[]>([]);
   const [busy, setBusy] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const isTracker = profile?.role === "TRACKER" || profile?.role === "ADMIN" || profile?.role === "SUPER_ADMIN";
+
+  const loadTournaments = useCallback(async () => {
+    if (!user) return;
+    setBusy(true);
+    setLoadError(null);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/tournaments", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      const parsed = interpretTournamentListLoad<TournamentRow>(res.ok, data);
+      if (!parsed.ok) {
+        setRows([]);
+        setLoadError(parsed.error);
+        return;
+      }
+      setRows(parsed.tournaments);
+    } catch {
+      setRows([]);
+      setLoadError("Failed to load tournaments");
+    } finally {
+      setBusy(false);
+    }
+  }, [user]);
 
   useEffect(() => {
     if (loading) return;
@@ -22,19 +50,8 @@ export default function Home() {
       return;
     }
     if (!isTracker) return;
-
-    const run = async () => {
-      setBusy(true);
-      const token = await user.getIdToken();
-      const res = await fetch("/api/tournaments", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = res.ok ? await res.json() : { tournaments: [] };
-      setRows(data.tournaments ?? []);
-      setBusy(false);
-    };
-    void run();
-  }, [loading, user, isTracker]);
+    void loadTournaments();
+  }, [loading, user, isTracker, loadTournaments, retryNonce]);
 
   const active = useMemo(() => rows.filter((r) => r.status === "ACTIVE"), [rows]);
 
@@ -68,6 +85,15 @@ export default function Home() {
 
         {busy ? (
           <div className="text-muted-foreground">Loading tournaments…</div>
+        ) : loadError ? (
+          <Card>
+            <CardContent className="py-8 text-center space-y-4">
+              <p className="text-foreground">{loadError}</p>
+              <Button variant="outline" onClick={() => setRetryNonce((n) => n + 1)}>
+                Retry
+              </Button>
+            </CardContent>
+          </Card>
         ) : active.length === 0 ? (
           <Card>
             <CardContent className="py-8 text-center text-muted-foreground">

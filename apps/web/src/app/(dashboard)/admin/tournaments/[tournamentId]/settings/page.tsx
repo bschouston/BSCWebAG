@@ -3,6 +3,8 @@
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import {
+  isSettingsFormDirty,
+  stableSettingsSnapshot,
   statHasSignMismatch,
   statKeyFromLabel,
   statSignMismatchMessage,
@@ -12,10 +14,19 @@ import {
   type TrackerColors,
   type TrackerConfig,
 } from "@bsc/shared";
+import { useUnsavedChangesGuard } from "@bsc/ui";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -77,38 +88,55 @@ export default function TournamentSettingsPage({
   const [hasPasscode, setHasPasscode] = useState(false);
   const [newPasscode, setNewPasscode] = useState("");
   const [savingPasscode, setSavingPasscode] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
 
   const applyConfig = (config: TrackerConfig) => {
-    setStats(
-      [...config.stats]
-        .sort((a, b) => a.order - b.order)
-        .map((s) => ({
-          key: s.key,
-          label: s.label,
-          shortLabel: s.shortLabel,
-          category:
-            s.category === "positive_scoring"
-              ? "positive_points"
-              : s.category === "negative_scoring"
-                ? "negative"
-                : (s.category as "positive" | "positive_points" | "negative"),
-          points: s.points,
-          showInTracker: s.showInTracker !== false,
-          showInLeaderboard: (s.showInLeaderboard ?? s.showInTracker) !== false,
-          countInFantasy: (s.countInFantasy ?? s.showInTracker) !== false,
-          enabled: s.enabled,
-        }))
-    );
-    setColors({
+    const nextStats = [...config.stats]
+      .sort((a, b) => a.order - b.order)
+      .map((s) => ({
+        key: s.key,
+        label: s.label,
+        shortLabel: s.shortLabel,
+        category:
+          s.category === "positive_scoring"
+            ? "positive_points"
+            : s.category === "negative_scoring"
+              ? "negative"
+              : (s.category as "positive" | "positive_points" | "negative"),
+        points: s.points,
+        showInTracker: s.showInTracker !== false,
+        showInLeaderboard: (s.showInLeaderboard ?? s.showInTracker) !== false,
+        countInFantasy: (s.countInFantasy ?? s.showInTracker) !== false,
+        enabled: s.enabled,
+      }));
+    const nextColors = {
       ...config.colors,
       positive_points:
         config.colors.positive_points || config.colors.positive_scoring || "#22c55e",
-    });
-    setGridColumns(config.layout.playerGridColumns);
-    setPlayerLayout(config.layout.playerLayout ?? "grid");
-    setSetRules(config.setRules ?? null);
-    setPoolRules(config.phaseSetRules?.pool ?? null);
-    setPlayoffRules(config.phaseSetRules?.playoff ?? null);
+    };
+    const nextGridColumns = config.layout.playerGridColumns;
+    const nextPlayerLayout = config.layout.playerLayout ?? "grid";
+    const nextSetRules = config.setRules ?? null;
+    const nextPoolRules = config.phaseSetRules?.pool ?? null;
+    const nextPlayoffRules = config.phaseSetRules?.playoff ?? null;
+    setStats(nextStats);
+    setColors(nextColors);
+    setGridColumns(nextGridColumns);
+    setPlayerLayout(nextPlayerLayout);
+    setSetRules(nextSetRules);
+    setPoolRules(nextPoolRules);
+    setPlayoffRules(nextPlayoffRules);
+    setSavedSnapshot(
+      stableSettingsSnapshot({
+        stats: nextStats,
+        colors: nextColors,
+        gridColumns: nextGridColumns,
+        playerLayout: nextPlayerLayout,
+        setRules: nextSetRules,
+        poolRules: nextPoolRules,
+        playoffRules: nextPlayoffRules,
+      })
+    );
   };
 
   const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
@@ -180,6 +208,24 @@ export default function TournamentSettingsPage({
   const signMismatchMessages = useMemo(() => statSignMismatchMessages(stats), [stats]);
 
   const statsEditable = editable && (!locked || overrideArmed);
+  const currentSnapshot = useMemo(
+    () =>
+      stableSettingsSnapshot({
+        stats,
+        colors,
+        gridColumns,
+        playerLayout,
+        setRules,
+        poolRules,
+        playoffRules,
+      }),
+    [stats, colors, gridColumns, playerLayout, setRules, poolRules, playoffRules]
+  );
+  const dirty =
+    !busy &&
+    editable &&
+    isSettingsFormDirty(savedSnapshot, currentSnapshot, newPasscode.length > 0);
+  const { leaveDialogOpen, stayOnPage, leavePage } = useUnsavedChangesGuard(dirty);
   const payload = () => {
     const toSave = stats.filter((s, i, arr) => {
       if (!s.enabled && s.key) {
@@ -368,6 +414,34 @@ export default function TournamentSettingsPage({
           </ul>
         </div>
       )}
+
+      <Dialog
+        open={leaveDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) stayOnPage();
+        }}
+      >
+        <DialogContent className="max-w-md bg-background text-foreground">
+          <DialogHeader>
+            <DialogTitle className="text-[#1a3556] dark:text-white">Unsaved changes</DialogTitle>
+            <DialogDescription className="text-muted-foreground">
+              You have unsaved settings. Leave this page and discard them?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={stayOnPage}>
+              Stay
+            </Button>
+            <Button
+              type="button"
+              onClick={leavePage}
+              className="bg-[#1a3556] font-bold text-white dark:bg-[#ffd700] dark:text-[#122540]"
+            >
+              Leave
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {busy ? (
         <div className="text-muted-foreground">Loading settings…</div>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Menu, Settings, Trophy, X } from "lucide-react";
-import { Button, cn } from "@bsc/ui";
+import { Button, cn, confirmUnsavedLeave } from "@bsc/ui";
 import { profileCanManageTrackerSports, useAuth } from "@/lib/auth-context";
 
 type SidebarSport = { sport: string; name: string };
@@ -99,53 +99,94 @@ export function TrackerShell({ children }: { children: React.ReactNode }) {
   const [sports, setSports] = useState<SidebarSport[]>([]);
   const [tournaments, setTournaments] = useState<SidebarTournament[]>([]);
   const showSports = profileCanManageTrackerSports(profile);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
     (async () => {
+      setLoadError(null);
       try {
         const token = await user.getIdToken();
         const headers = { Authorization: `Bearer ${token}` };
         const tournamentsRes = await fetch("/api/tournaments", { headers });
         const tournamentsData = await tournamentsRes.json().catch(() => ({}));
-        if (!cancelled && tournamentsRes.ok) {
-          const list = (tournamentsData.tournaments ?? []) as {
-            id: string;
-            name?: string;
-          }[];
-          setTournaments(
-            list.map((t) => ({ id: t.id, name: t.name?.trim() || "Untitled tournament" }))
+        if (cancelled) return;
+        if (!tournamentsRes.ok) {
+          setTournaments([]);
+          setSports([]);
+          setLoadError(
+            typeof tournamentsData?.error === "string"
+              ? tournamentsData.error
+              : "Failed to load tournaments"
           );
+          return;
         }
+        const list = (tournamentsData.tournaments ?? []) as {
+          id: string;
+          name?: string;
+        }[];
+        setTournaments(
+          list.map((t) => ({ id: t.id, name: t.name?.trim() || "Untitled tournament" }))
+        );
 
         if (!showSports) {
           setSports([]);
+          setLoadError(null);
           return;
         }
 
         const res = await fetch("/api/sport-trackers", { headers });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || cancelled) return;
+        if (cancelled) return;
+        if (!res.ok) {
+          setSports([]);
+          setLoadError(typeof data?.error === "string" ? data.error : "Failed to load sports");
+          return;
+        }
         const trackers = (data.trackers ?? []) as { sport: string; name: string }[];
         const unique = [...new Map(trackers.map((t) => [t.sport, t])).values()];
         setSports(unique.map((t) => ({ sport: t.sport, name: t.name })));
+        setLoadError(null);
       } catch {
-        // Sidebar stays empty; pages still load.
+        if (!cancelled) {
+          setTournaments([]);
+          setSports([]);
+          setLoadError("Failed to load tracker navigation");
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [user, showSports]);
+  }, [user, showSports, retryNonce]);
 
   return (
     <div className="min-h-screen md:grid md:grid-cols-[240px_1fr]">
       <aside className="hidden md:flex flex-col border-r bg-card/40 p-4 gap-4 sticky top-0 h-screen">
         <div className="text-lg font-extrabold tracking-tight px-3">BSC Tracker</div>
-        <NavLinks tournaments={tournaments} sports={sports} showSports={showSports} />
+        {loadError ? (
+          <div className="rounded-lg border border-destructive/40 bg-card px-3 py-2 text-sm text-foreground">
+            <p>{loadError}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2 w-full"
+              onClick={() => setRetryNonce((n) => n + 1)}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <NavLinks tournaments={tournaments} sports={sports} showSports={showSports} />
+        )}
         <div className="mt-auto">
-          <Button variant="outline" className="w-full" onClick={() => void signOut()}>
+          <Button
+            variant="outline"
+            className="w-full"
+            onClick={() => confirmUnsavedLeave(() => void signOut())}
+          >
             Sign out
           </Button>
         </div>
@@ -166,13 +207,31 @@ export function TrackerShell({ children }: { children: React.ReactNode }) {
               <X className="h-5 w-5" />
             </Button>
           </div>
-          <NavLinks
-            tournaments={tournaments}
-            sports={sports}
-            showSports={showSports}
-            onNavigate={() => setOpen(false)}
-          />
-          <Button variant="outline" className="w-full mt-6" onClick={() => void signOut()}>
+          {loadError ? (
+            <div className="rounded-lg border border-destructive/40 bg-card px-3 py-2 text-sm text-foreground">
+              <p>{loadError}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2 w-full"
+                onClick={() => setRetryNonce((n) => n + 1)}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <NavLinks
+              tournaments={tournaments}
+              sports={sports}
+              showSports={showSports}
+              onNavigate={() => setOpen(false)}
+            />
+          )}
+          <Button
+            variant="outline"
+            className="w-full mt-6"
+            onClick={() => confirmUnsavedLeave(() => void signOut())}
+          >
             Sign out
           </Button>
         </div>

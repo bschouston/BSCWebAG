@@ -4,7 +4,9 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import {
+  isSettingsFormDirty,
   normalizeTrackerConfig,
+  stableSettingsSnapshot,
   statHasSignMismatch,
   statKeyFromLabel,
   statSignMismatchMessage,
@@ -35,7 +37,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnsavedChangesDialog,
   cn,
+  useUnsavedChangesGuard,
 } from "@bsc/ui";
 import { TrackerShell } from "@/components/tracker-shell";
 import { profileCanManageTrackerSports, useAuth } from "@/lib/auth-context";
@@ -96,6 +100,7 @@ export default function SportSettingsPage({
   const [deleteTargetIndex, setDeleteTargetIndex] = useState<number | null>(null);
   const [deleteImpact, setDeleteImpact] = useState<StatImpact | null>(null);
   const [deleteImpactLoading, setDeleteImpactLoading] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
 
   const api = useCallback(
     async (path: string, init?: { method?: string; body?: unknown }) => {
@@ -140,35 +145,47 @@ export default function SportSettingsPage({
 
   const applyConfig = (config: TrackerConfig) => {
     const { config: normalized } = normalizeTrackerConfig(config);
-    setStats(
-      [...normalized.stats]
-        .filter((s) => s.key !== "opponent_error")
-        .sort((a, b) => a.order - b.order)
-        .map((s) => ({
-          key: s.key,
-          label: s.label,
-          shortLabel: s.shortLabel,
-          category:
-            s.category === "positive_scoring"
-              ? "positive_points"
-              : s.category === "negative_scoring"
-                ? "negative"
-                : (s.category as "positive" | "positive_points" | "negative"),
-          points: s.points,
-          showInTracker: s.showInTracker !== false,
-          showInLeaderboard: (s.showInLeaderboard ?? s.showInTracker) !== false,
-          countInFantasy: (s.countInFantasy ?? s.showInTracker) !== false,
-          enabled: s.enabled,
-        }))
-    );
-    setColors({
+    const nextStats = [...normalized.stats]
+      .filter((s) => s.key !== "opponent_error")
+      .sort((a, b) => a.order - b.order)
+      .map((s) => ({
+        key: s.key,
+        label: s.label,
+        shortLabel: s.shortLabel,
+        category:
+          s.category === "positive_scoring"
+            ? "positive_points"
+            : s.category === "negative_scoring"
+              ? "negative"
+              : (s.category as "positive" | "positive_points" | "negative"),
+        points: s.points,
+        showInTracker: s.showInTracker !== false,
+        showInLeaderboard: (s.showInLeaderboard ?? s.showInTracker) !== false,
+        countInFantasy: (s.countInFantasy ?? s.showInTracker) !== false,
+        enabled: s.enabled,
+      }));
+    const nextColors = {
       ...normalized.colors,
       positive_points:
         normalized.colors.positive_points || normalized.colors.positive_scoring || "#22c55e",
-    });
-    setGridColumns(config.layout.playerGridColumns);
-    setPlayerLayout(config.layout.playerLayout ?? "grid");
-    setSetRules(config.setRules ?? null);
+    };
+    const nextGridColumns = config.layout.playerGridColumns;
+    const nextPlayerLayout = config.layout.playerLayout ?? "grid";
+    const nextSetRules = config.setRules ?? null;
+    setStats(nextStats);
+    setColors(nextColors);
+    setGridColumns(nextGridColumns);
+    setPlayerLayout(nextPlayerLayout);
+    setSetRules(nextSetRules);
+    setSavedSnapshot(
+      stableSettingsSnapshot({
+        stats: nextStats,
+        colors: nextColors,
+        gridColumns: nextGridColumns,
+        playerLayout: nextPlayerLayout,
+        setRules: nextSetRules,
+      })
+    );
   };
 
   useEffect(() => {
@@ -273,6 +290,19 @@ export default function SportSettingsPage({
   }, [stats]);
 
   const signMismatchMessages = useMemo(() => statSignMismatchMessages(stats), [stats]);
+  const currentSnapshot = useMemo(
+    () =>
+      stableSettingsSnapshot({
+        stats,
+        colors,
+        gridColumns,
+        playerLayout,
+        setRules,
+      }),
+    [stats, colors, gridColumns, playerLayout, setRules]
+  );
+  const dirty = !busy && canManage && isSettingsFormDirty(savedSnapshot, currentSnapshot);
+  const { leaveDialogOpen, stayOnPage, leavePage } = useUnsavedChangesGuard(dirty);
 
   const save = async () => {
     if (validationError || !colors || !setRules) return;
@@ -645,6 +675,8 @@ export default function SportSettingsPage({
             )}
           </>
         )}
+
+        <UnsavedChangesDialog open={leaveDialogOpen} onStay={stayOnPage} onLeave={leavePage} />
 
         <Dialog
           open={deleteDialogOpen}
