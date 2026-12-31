@@ -5,6 +5,7 @@ import {
   type StatCategory,
   type TrackerColors,
   type TrackerConfig,
+  type TrackerStat,
 } from "../../tracker-config";
 import { SETS_ENGINE } from "../../engines/sets";
 import type { SportContainer } from "../types";
@@ -107,6 +108,33 @@ const VOLLEYBALL_STAT_KEYS: { key: string; label: string; shortLabel: string; di
     defaultLeaderboardPoints: 1,
   },
 ];
+
+/** Fantasy default for the Generic Fault custom volleyball stat. Template copies only. */
+export const GENERIC_FAULT_TEMPLATE_POINTS = -1;
+
+export function isGenericFaultStat(stat: Pick<TrackerStat, "key" | "label">): boolean {
+  const label = stat.label.trim().toLowerCase();
+  return label === "generic fault" || stat.key === "generic_fault";
+}
+
+/**
+ * Set Generic Fault to the template default of -1.
+ * Call this only when writing a sport template. Do not run it on load or on
+ * tournament snapshots — existing tournaments and July keep their copied points.
+ */
+export function applyGenericFaultTemplateDefault(config: TrackerConfig): {
+  config: TrackerConfig;
+  changed: boolean;
+} {
+  if (config.sport !== "volleyball") return { config, changed: false };
+  let changed = false;
+  const stats = config.stats.map((stat) => {
+    if (!isGenericFaultStat(stat) || stat.points === GENERIC_FAULT_TEMPLATE_POINTS) return stat;
+    changed = true;
+    return { ...stat, points: GENERIC_FAULT_TEMPLATE_POINTS };
+  });
+  return { config: changed ? { ...config, stats } : config, changed };
+}
 
 export function defaultVolleyballTrackerConfig(): TrackerConfig {
   return {

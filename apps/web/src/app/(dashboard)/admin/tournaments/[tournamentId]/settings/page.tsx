@@ -3,7 +3,10 @@
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import {
+  statHasSignMismatch,
   statKeyFromLabel,
+  statSignMismatchMessage,
+  statSignMismatchMessages,
   type SetRules,
   type StatCategory,
   type TrackerColors,
@@ -174,6 +177,8 @@ export default function TournamentSettingsPage({
     return null;
   }, [stats]);
 
+  const signMismatchMessages = useMemo(() => statSignMismatchMessages(stats), [stats]);
+
   const statsEditable = editable && (!locked || overrideArmed);
   const payload = () => {
     const toSave = stats.filter((s, i, arr) => {
@@ -248,7 +253,13 @@ export default function TournamentSettingsPage({
       applyConfig(data.config as TrackerConfig);
       setPreview(null);
       setOverrideArmed(false);
-      setNotice(override ? "Settings override saved and logged" : "Settings saved for this tournament");
+      setNotice(
+        `${override ? "Settings override saved and logged" : "Settings saved for this tournament"}${
+          signMismatchMessages.length > 0
+            ? ". Some stats have a category and Fantasy point sign mismatch."
+            : ""
+        }`
+      );
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to save settings");
     } finally {
@@ -347,6 +358,16 @@ export default function TournamentSettingsPage({
         <p className="text-sm text-destructive">{error ?? validationError}</p>
       )}
       {notice && <p className="text-sm text-[#1a3556] dark:text-[#ffd700]">{notice}</p>}
+      {signMismatchMessages.length > 0 && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-[#1a3556] dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+          <p className="font-semibold">Category and Fantasy points disagree</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {signMismatchMessages.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {busy ? (
         <div className="text-muted-foreground">Loading settings…</div>
@@ -431,6 +452,11 @@ export default function TournamentSettingsPage({
                         value={Number.isFinite(s.points) ? s.points : ""}
                         onChange={(e) => updateStat(i, { points: Number(e.target.value) })}
                       />
+                      {statHasSignMismatch(s) && (
+                        <p className="text-xs text-[#8a6d00] dark:text-[#ffd700]">
+                          {statSignMismatchMessage(s)}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-4">

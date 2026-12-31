@@ -27,6 +27,15 @@ export const StatCategorySchema = z.enum([
 ]);
 export type StatCategory = z.infer<typeof StatCategorySchema>;
 
+/** Live categories after the older scoring aliases are folded in. */
+export type CanonicalStatCategory = "positive" | "positive_points" | "negative";
+
+export function canonicalStatCategory(category: StatCategory): CanonicalStatCategory {
+  if (category === "positive_scoring") return "positive_points";
+  if (category === "negative_scoring") return "negative";
+  return category;
+}
+
 export const TrackerStatSchema = z.object({
   /** Stable stat_key stored on every play entry. Immutable after creation. */
   key: z.string().min(1),
@@ -51,6 +60,38 @@ export const TrackerStatSchema = z.object({
   order: z.number().int(),
 });
 export type TrackerStat = z.infer<typeof TrackerStatSchema>;
+
+/**
+ * True when Fantasy points disagree with the category sign.
+ * Zero points is allowed. Negative categories should be 0 or below;
+ * positive and positive-points categories should be 0 or above.
+ */
+export function statHasSignMismatch(
+  stat: Pick<TrackerStat, "category" | "points">
+): boolean {
+  if (!Number.isFinite(stat.points) || stat.points === 0) return false;
+  const category = canonicalStatCategory(stat.category);
+  if (category === "negative") return stat.points > 0;
+  return stat.points < 0;
+}
+
+export function statSignMismatchMessage(
+  stat: Pick<TrackerStat, "label" | "category" | "points">
+): string {
+  const category = canonicalStatCategory(stat.category);
+  const label = stat.label.trim() || "This stat";
+  const unit = Math.abs(stat.points) === 1 ? "point" : "points";
+  if (category === "negative") {
+    return `${label} is a negative stat with ${stat.points} Fantasy ${unit}. Saving is still allowed.`;
+  }
+  return `${label} is a positive stat with ${stat.points} Fantasy ${unit}. Saving is still allowed.`;
+}
+
+export function statSignMismatchMessages(
+  stats: Array<Pick<TrackerStat, "label" | "category" | "points">>
+): string[] {
+  return stats.filter(statHasSignMismatch).map(statSignMismatchMessage);
+}
 
 export const TrackerColorsSchema = z.object({
   positive: z.string().min(1),

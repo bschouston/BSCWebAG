@@ -9,6 +9,11 @@ import { volleyballContainer } from "./volleyball";
 export const sportContainers: readonly SportContainer[] = [volleyballContainer];
 
 export type { SportContainer } from "./types";
+export {
+  GENERIC_FAULT_TEMPLATE_POINTS,
+  applyGenericFaultTemplateDefault,
+  isGenericFaultStat,
+} from "./volleyball";
 
 /** Firestore registry doc under `sportTrackers/{id}`. */
 export type SportTrackerRegistryEntry = {

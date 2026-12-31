@@ -5,7 +5,10 @@ import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import {
   normalizeTrackerConfig,
+  statHasSignMismatch,
   statKeyFromLabel,
+  statSignMismatchMessage,
+  statSignMismatchMessages,
   type SetRules,
   type StatCategory,
   type TrackerColors,
@@ -269,6 +272,8 @@ export default function SportSettingsPage({
     return null;
   }, [stats]);
 
+  const signMismatchMessages = useMemo(() => statSignMismatchMessages(stats), [stats]);
+
   const save = async () => {
     if (validationError || !colors || !setRules) return;
     setSaving(true);
@@ -312,7 +317,11 @@ export default function SportSettingsPage({
         },
       });
       applyConfig(data.config as TrackerConfig);
-      setNotice("Settings saved");
+      setNotice(
+        statSignMismatchMessages(toSave).length > 0
+          ? "Settings saved. Some stats have a category and Fantasy point sign mismatch."
+          : "Settings saved"
+      );
     } catch (e: any) {
       setError(e?.message ?? "Failed to save settings");
     } finally {
@@ -382,6 +391,16 @@ export default function SportSettingsPage({
           <p className="text-sm text-destructive">{error ?? validationError}</p>
         )}
         {notice && <p className="text-sm text-green-500">{notice}</p>}
+        {signMismatchMessages.length > 0 && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-[#1a3556] dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+            <p className="font-semibold">Category and Fantasy points disagree</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {signMismatchMessages.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {busy ? (
           <div className="text-muted-foreground">Loading settings…</div>
@@ -485,6 +504,11 @@ export default function SportSettingsPage({
                           value={Number.isFinite(s.points) ? s.points : ""}
                           onChange={(e) => updateStat(i, { points: Number(e.target.value) })}
                         />
+                        {statHasSignMismatch(s) && (
+                          <p className="text-xs text-[#8a6d00] dark:text-[#ffd700]">
+                            {statSignMismatchMessage(s)}
+                          </p>
+                        )}
                       </div>
                     </div>
 
