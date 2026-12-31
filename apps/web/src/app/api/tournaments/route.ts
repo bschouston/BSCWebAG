@@ -167,6 +167,7 @@ export async function POST(req: NextRequest) {
       ...fields,
       publicLiveEnabled: status === "ACTIVE",
       publicIframeEmbedHtml: null,
+      ownPasscode: true,
       createdAt: now,
       updatedAt: now,
       createdBy: user.uid,

@@ -135,6 +135,7 @@ export async function POST(req: NextRequest) {
       playerProfile,
       publicLiveEnabled: tournamentStatus === "ACTIVE",
       publicIframeEmbedHtml: null,
+      ownPasscode: true,
     });
     t.set(tournamentTrackerSettingsRef(adminDb, tournamentRef.id), tournamentTrackerSettingsDoc(scoring.config));
 

@@ -1,13 +1,11 @@
 import { guardTournamentWrite } from "@bsc/shared/tournament-guard";
 import { NextRequest, NextResponse } from "next/server";
-import { loadScoringContext, tournamentErrorResponse } from "@bsc/shared/server";
+import { checkTournamentPasscode, isValidPasscodeFormat } from "@bsc/shared/server";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
 import {
   requireTracker,
   userCanManageTrackerSports,
 } from "../../../../../../../lib/server-auth";
-import { checkPasscode } from "../../../../../../../lib/tracker-config-server";
-import { isValidPasscodeFormat } from "../../../../../../../lib/passcode";
 import { logTrackerMatchAction } from "../../../../../../../lib/tracker-audit";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +15,7 @@ const UNLOCK_WINDOW_MS = 10 * 60 * 1000;
 /**
  * Passcode gate for editing locked sets / completed matches.
  *
- * POST { passcode, scope: "set" | "match", setNumber? } — verifies the sport
+ * POST { passcode, scope: "set" | "match", setNumber? } — verifies the tournament
  * passcode server-side and writes a time-boxed `editUnlock` on the match doc.
  * POST { adminBypass: true, scope, setNumber? } — platform ADMIN/SUPER_ADMIN
  * or tablet tracker admin; skips passcode and writes the same unlock.
@@ -75,16 +73,7 @@ export async function POST(
       return NextResponse.json({ error: "Passcode must be 4 digits" }, { status: 400 });
     }
 
-    let sport: string;
-    try {
-      sport = (await loadScoringContext(adminDb, tournamentId)).sport;
-    } catch (err) {
-      const refused = tournamentErrorResponse(err);
-      if (refused) return refused;
-      throw err;
-    }
-
-    const check = await checkPasscode(sport, body.passcode);
+    const check = await checkTournamentPasscode(adminDb, tournamentId, body.passcode);
     if (!check.ok) {
       return NextResponse.json({ error: check.error }, { status: check.status });
     }

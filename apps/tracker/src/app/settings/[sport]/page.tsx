@@ -89,11 +89,6 @@ export default function SportSettingsPage({
   const [playerLayout, setPlayerLayout] = useState<"grid" | "rows">("grid");
   const [setRules, setSetRules] = useState<SetRules | null>(null);
 
-  const [hasPasscode, setHasPasscode] = useState(false);
-  const [currentPasscode, setCurrentPasscode] = useState("");
-  const [newPasscode, setNewPasscode] = useState("");
-  const [savingPasscode, setSavingPasscode] = useState(false);
-
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteTargetIndex, setDeleteTargetIndex] = useState<number | null>(null);
   const [deleteImpact, setDeleteImpact] = useState<StatImpact | null>(null);
@@ -185,7 +180,6 @@ export default function SportSettingsPage({
       try {
         const data = await api(`/api/tracker-config/${sport}`);
         applyConfig(data.config as TrackerConfig);
-        setHasPasscode(!!data.hasPasscode);
       } catch (e: any) {
         setError(e?.message ?? "Failed to load settings");
       } finally {
@@ -323,29 +317,6 @@ export default function SportSettingsPage({
       setError(e?.message ?? "Failed to save settings");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const savePasscode = async () => {
-    setSavingPasscode(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await api(`/api/tracker-config/${sport}/passcode`, {
-        method: "POST",
-        body: {
-          currentPasscode: hasPasscode ? currentPasscode : undefined,
-          newPasscode,
-        },
-      });
-      setHasPasscode(true);
-      setCurrentPasscode("");
-      setNewPasscode("");
-      setNotice("Passcode updated");
-    } catch (e: any) {
-      setError(e?.message ?? "Failed to update passcode");
-    } finally {
-      setSavingPasscode(false);
     }
   };
 
@@ -648,53 +619,6 @@ export default function SportSettingsPage({
                 </CardContent>
               </Card>
             )}
-
-            {/* Passcode */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Unlock passcode</CardTitle>
-                <CardDescription>
-                  4-digit passcode required to edit a completed set or a completed match.
-                  {hasPasscode ? " A passcode is currently set." : " No passcode set yet."}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3 max-w-sm">
-                {hasPasscode && (
-                  <div className="space-y-1">
-                    <Label className="text-xs">Current passcode</Label>
-                    <Input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={4}
-                      value={currentPasscode}
-                      onChange={(e) => setCurrentPasscode(e.target.value.replace(/\D/g, ""))}
-                      placeholder="••••"
-                    />
-                  </div>
-                )}
-                <div className="space-y-1">
-                  <Label className="text-xs">New passcode (4 digits)</Label>
-                  <Input
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={4}
-                    value={newPasscode}
-                    onChange={(e) => setNewPasscode(e.target.value.replace(/\D/g, ""))}
-                    placeholder="••••"
-                  />
-                </div>
-                <Button
-                  onClick={() => void savePasscode()}
-                  disabled={
-                    savingPasscode ||
-                    newPasscode.length !== 4 ||
-                    (hasPasscode && currentPasscode.length !== 4)
-                  }
-                >
-                  {savingPasscode ? "Saving…" : hasPasscode ? "Change passcode" : "Set passcode"}
-                </Button>
-              </CardContent>
-            </Card>
           </>
         )}
 

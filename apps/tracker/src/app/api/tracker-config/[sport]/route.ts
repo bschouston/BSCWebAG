@@ -7,7 +7,6 @@ import {
   configRef,
   loadSettings,
   isKnownSport,
-  securityRef,
 } from "../../../../lib/tracker-config-server";
 
 export const dynamic = "force-dynamic";
@@ -25,12 +24,8 @@ export async function GET(
   }
 
   try {
-    const [{ config, engine, tracker }, securitySnap] = await Promise.all([
-      loadSettings(sport),
-      securityRef(sport).get(),
-    ]);
-    const hasPasscode = !!(securitySnap.data() as any)?.hash;
-    return NextResponse.json({ config, hasPasscode, name: tracker.name, engine: engineSummary(engine) });
+    const { config, engine, tracker } = await loadSettings(sport);
+    return NextResponse.json({ config, name: tracker.name, engine: engineSummary(engine) });
   } catch (err) {
     const refused = tournamentErrorResponse(err);
     if (refused) return refused;

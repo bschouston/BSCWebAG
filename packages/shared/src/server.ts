@@ -4,6 +4,7 @@ export * from "./server/scoring";
 export * from "./server/recovery";
 export * from "./server/tracker-settings-write";
 export * from "./server/tracker-settings-lock";
+export * from "./server/passcode";
 import { RecoveryError } from "./server/recovery";
 import { scoringErrorResponse } from "./server/trackers";
 

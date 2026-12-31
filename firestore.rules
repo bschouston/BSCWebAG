@@ -15,6 +15,16 @@ service cloud.firestore {
          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "SUPER_ADMIN");
     }
 
+    function isTrackerDevice() {
+      let user = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        user.role == "TRACKER" &&
+        ("isTrackerDevice" in user) && user.isTrackerDevice == true &&
+        (!("isActive" in user) || user.isActive != false) &&
+        (!("trackerDisabled" in user) || user.trackerDisabled != true);
+    }
+
     function isFantasyUser() {
       return isAuthenticated() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
@@ -234,12 +244,15 @@ service cloud.firestore {
     // schedule), including DRAFT tournaments.
     function canReadTournament(tournamentId) {
       return tournamentIsLive(tournamentId) || isAdmin() ||
+        (isTrackerDevice() &&
+          get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == "ACTIVE") ||
         (isFantasyUser() &&
           get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == "ACTIVE");
     }
 
     match /tournaments/{tournamentId} {
       allow read: if isAdmin() ||
+        (isTrackerDevice() && resource.data.status == "ACTIVE") ||
         (isFantasyUser() && resource.data.status == "ACTIVE") ||
         (resource.data.status == "ACTIVE" &&
           (!("publicLiveEnabled" in resource.data) || resource.data.publicLiveEnabled != false));
@@ -293,7 +306,10 @@ service cloud.firestore {
         allow write: if false;
       }
 
-      // Locks and PII mirrors stay server-only.
+      // Passcode hash, locks, and PII mirrors stay server-only.
+      match /private/{docId} {
+        allow read, write: if false;
+      }
       match /locks/{lockId} {
         allow read, write: if false;
       }
@@ -317,7 +333,7 @@ service cloud.firestore {
       allow read: if true;
       allow write: if false;
 
-      // Passcode hash lives here; never readable from any client.
+      // Legacy sport passcode hashes stay private and unused.
       match /private/{docId} {
         allow read, write: if false;
       }

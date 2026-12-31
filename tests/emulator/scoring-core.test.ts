@@ -461,4 +461,38 @@ describe("recovery", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(await dump(`tournaments/${t.id}/matchRecovery/${id}`)).toEqual({});
   });
+
+  it("copies the sport passcode onto an existing tournament and lets admins reset it", async () => {
+    const t = await setup("r-pass");
+    const { hashPasscode } = await load("packages/shared/src/server.ts");
+    await db.doc("trackerConfigs/volleyball/private/security").set({ ...hashPasscode("2468"), failedAttempts: 0, lockUntil: null });
+
+    const copied = await call("web", "GET", `${T}/passcode`, { token: tokens.web, params: { tournamentId: t.id } });
+    expect(copied.status, JSON.stringify(copied.body)).toBe(200);
+    expect(copied.body).toMatchObject({ hasPasscode: true, editable: true });
+    expect((await t.ref.collection("private").doc("security").get()).data()).toMatchObject({ copiedFromSport: "volleyball" });
+
+    await t.finish("m1");
+    expect((await t.trk("unlock", "m1", { passcode: "1111", scope: "match" })).status).toBe(403);
+    expect((await t.trk("unlock", "m1", { passcode: "2468", scope: "match" })).status).toBe(200);
+
+    expect((await call("web", "POST", `${T}/passcode`, { token: tokens.web, params: { tournamentId: t.id }, body: { newPasscode: "1357" } })).status).toBe(200);
+    expect((await call("tracker", "POST", `${T}/passcode`, { token: tokens.tracker2, params: { tournamentId: t.id }, body: { newPasscode: "9999" } })).status).toBe(403);
+    expect((await call("tracker", "POST", `${T}/passcode`, { token: tokens.tracker, params: { tournamentId: t.id }, body: { newPasscode: "8642" } })).status).toBe(200);
+    await t.trk("unlock", "m1", { action: "relock" });
+    expect((await t.trk("unlock", "m1", { passcode: "2468", scope: "match" })).status).toBe(403);
+    expect((await t.trk("unlock", "m1", { passcode: "8642", scope: "match" })).status).toBe(200);
+
+    const created = await call("web", "POST", "tournaments", { token: tokens.web, body: { name: "Blank Pass", status: "DRAFT", statTrackerId: "volleyball.v1" } });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect((await call("web", "GET", `${T}/passcode`, { token: tokens.web, params: { tournamentId: created.body.id } })).body.hasPasscode).toBe(false);
+
+    expect((await call("tracker", "POST", "tracker-config/[sport]/passcode", { token: tokens.tracker, params: { sport: "volleyball" }, body: { newPasscode: "0000" } })).status).toBe(410);
+
+    await t.ref.update({ status: "ARCHIVED", archiveSealedAt: Timestamp.now() });
+    const before = await dump(`tournaments/${t.id}/private/security`);
+    expect((await call("web", "GET", `${T}/passcode`, { token: tokens.web, params: { tournamentId: t.id } })).body.editable).toBe(false);
+    expect((await call("web", "POST", `${T}/passcode`, { token: tokens.web, params: { tournamentId: t.id }, body: { newPasscode: "1122" } })).status).toBe(409);
+    expect(await dump(`tournaments/${t.id}/private/security`)).toEqual(before);
+  });
 });

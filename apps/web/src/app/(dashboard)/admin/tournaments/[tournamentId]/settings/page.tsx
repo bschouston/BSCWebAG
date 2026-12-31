@@ -71,6 +71,9 @@ export default function TournamentSettingsPage({
   const [setRules, setSetRules] = useState<SetRules | null>(null);
   const [poolRules, setPoolRules] = useState<SetRules | null>(null);
   const [playoffRules, setPlayoffRules] = useState<SetRules | null>(null);
+  const [hasPasscode, setHasPasscode] = useState(false);
+  const [newPasscode, setNewPasscode] = useState("");
+  const [savingPasscode, setSavingPasscode] = useState(false);
 
   const applyConfig = (config: TrackerConfig) => {
     setStats(
@@ -119,12 +122,17 @@ export default function TournamentSettingsPage({
       setBusy(true);
       setError(null);
       try {
-        const res = await fetch(`/api/tournaments/${tournamentId}/settings`, {
-          headers: await authHeaders(),
-        });
+        const headers = await authHeaders();
+        const [res, passcodeRes] = await Promise.all([
+          fetch(`/api/tournaments/${tournamentId}/settings`, { headers }),
+          fetch(`/api/tournaments/${tournamentId}/passcode`, { headers }),
+        ]);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data?.error ?? "Failed to load settings");
+        const passcodeData = await passcodeRes.json().catch(() => ({}));
+        if (!passcodeRes.ok) throw new Error(passcodeData?.error ?? "Failed to load passcode");
         applyConfig(data.config as TrackerConfig);
+        setHasPasscode(passcodeData.hasPasscode === true);
         setEditable(data.editable === true);
         setLocked(data.locked === true);
         setLockReason(typeof data.lockReason === "string" ? data.lockReason : null);
@@ -196,6 +204,29 @@ export default function TournamentSettingsPage({
     };
   };
 
+  const savePasscode = async () => {
+    if (!editable || newPasscode.length !== 4) return;
+    setSavingPasscode(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/tournaments/${tournamentId}/passcode`, {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify({ newPasscode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error ?? "Failed to save passcode");
+      setHasPasscode(true);
+      setNewPasscode("");
+      setNotice("Passcode saved for this tournament");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to save passcode");
+    } finally {
+      setSavingPasscode(false);
+    }
+  };
+
   const save = async (override = false) => {
     if (!editable || validationError || !colors || !setRules) return;
     setSaving(true);
@@ -234,7 +265,7 @@ export default function TournamentSettingsPage({
           </h2>
           <p className="text-muted-foreground mt-1">
             These stats, colors, layout, and set rules belong to this tournament. Changing the
-            sport template does not change them. The unlock passcode stays on the sport template.
+            sport template does not change them. The unlock passcode belongs to this tournament.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -551,6 +582,37 @@ export default function TournamentSettingsPage({
               />
             </>
           )}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-[#1a3556] dark:text-white">Unlock passcode</CardTitle>
+              <CardDescription>
+                4-digit passcode required to edit a completed set or a completed match.
+                {hasPasscode ? " A passcode is currently set." : " No passcode set yet."}
+                {" "}A website admin can set a new passcode without the old one.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 max-w-sm">
+              <div className="space-y-1">
+                <Label className="text-xs text-[#1a3556] dark:text-white">New passcode (4 digits)</Label>
+                <Input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={newPasscode}
+                  disabled={!editable}
+                  onChange={(e) => setNewPasscode(e.target.value.replace(/\D/g, ""))}
+                  placeholder="••••"
+                />
+              </div>
+              <Button
+                onClick={() => void savePasscode()}
+                disabled={!editable || savingPasscode || newPasscode.length !== 4}
+                className="bg-[#1a3556] font-bold text-white dark:bg-[#ffd700] dark:text-[#122540] disabled:bg-muted disabled:text-foreground disabled:opacity-100"
+              >
+                {savingPasscode ? "Saving…" : hasPasscode ? "Reset passcode" : "Set passcode"}
+              </Button>
+            </CardContent>
+          </Card>
         </>
       )}
     </div>

@@ -7,6 +7,9 @@ import {
   Button,
   Card,
   CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -88,6 +91,12 @@ export default function TournamentPage({
   const [simulateTyped, setSimulateTyped] = useState("");
   const [simMessage, setSimMessage] = useState<string | null>(null);
   const [simError, setSimError] = useState<string | null>(null);
+  const [hasPasscode, setHasPasscode] = useState(false);
+  const [passcodeEditable, setPasscodeEditable] = useState(false);
+  const [newPasscode, setNewPasscode] = useState("");
+  const [savingPasscode, setSavingPasscode] = useState(false);
+  const [passcodeNotice, setPasscodeNotice] = useState<string | null>(null);
+  const [passcodeError, setPasscodeError] = useState<string | null>(null);
 
   useEffect(() => {
     if (loading) return;
@@ -97,6 +106,53 @@ export default function TournamentPage({
   useEffect(() => {
     if (!simulateAllOpen) setSimulateTyped("");
   }, [simulateAllOpen]);
+
+  useEffect(() => {
+    if (!user || !isTrackerAdmin) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch(`/api/tournaments/${tournamentId}/passcode`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error ?? "Failed to load passcode");
+        if (cancelled) return;
+        setHasPasscode(data.hasPasscode === true);
+        setPasscodeEditable(data.editable === true);
+      } catch (err) {
+        if (!cancelled) setPasscodeError(err instanceof Error ? err.message : "Failed to load passcode");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isTrackerAdmin, tournamentId]);
+
+  const savePasscode = async () => {
+    if (!user || newPasscode.length !== 4) return;
+    setSavingPasscode(true);
+    setPasscodeError(null);
+    setPasscodeNotice(null);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/tournaments/${tournamentId}/passcode`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ newPasscode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error ?? "Failed to save passcode");
+      setHasPasscode(true);
+      setNewPasscode("");
+      setPasscodeNotice("Passcode saved for this tournament");
+    } catch (err) {
+      setPasscodeError(err instanceof Error ? err.message : "Failed to save passcode");
+    } finally {
+      setSavingPasscode(false);
+    }
+  };
 
   // Realtime matches + teams so scores update live while games are tracked.
   useEffect(() => {
@@ -232,6 +288,41 @@ export default function TournamentPage({
           <p className="mb-3 text-sm text-emerald-700 dark:text-emerald-400">{simMessage}</p>
         ) : null}
         {simError ? <p className="mb-3 text-sm text-destructive">{simError}</p> : null}
+
+        {isTrackerAdmin ? (
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle>Unlock passcode</CardTitle>
+              <CardDescription>
+                4-digit passcode required to edit a completed set or a completed match on this tournament.
+                {hasPasscode ? " A passcode is currently set." : " No passcode set yet."}
+                {" "}A tracker admin can set a new passcode without the old one.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 max-w-sm">
+              <div className="space-y-1">
+                <Label className="text-xs">New passcode (4 digits)</Label>
+                <Input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={newPasscode}
+                  disabled={!passcodeEditable}
+                  onChange={(e) => setNewPasscode(e.target.value.replace(/\D/g, ""))}
+                  placeholder="••••"
+                />
+              </div>
+              <Button
+                onClick={() => void savePasscode()}
+                disabled={!passcodeEditable || savingPasscode || newPasscode.length !== 4}
+              >
+                {savingPasscode ? "Saving…" : hasPasscode ? "Reset passcode" : "Set passcode"}
+              </Button>
+              {passcodeNotice ? <p className="text-sm text-emerald-700 dark:text-emerald-400">{passcodeNotice}</p> : null}
+              {passcodeError ? <p className="text-sm text-destructive">{passcodeError}</p> : null}
+            </CardContent>
+          </Card>
+        ) : null}
 
         <div className="flex flex-wrap gap-2 mb-2">
           {PHASE_FILTERS.map((p) => (
