@@ -19,6 +19,7 @@ const StatInputSchema = z.object({
   points: z.number().finite(),
   showInTracker: z.boolean(),
   showInLeaderboard: z.boolean().optional(),
+  countInFantasy: z.boolean().optional(),
   enabled: z.boolean(),
 });
 
@@ -101,7 +102,8 @@ export function trackerSettingsUpdates(
         category,
         points: input.points,
         showInTracker: input.showInTracker,
-        showInLeaderboard: input.showInLeaderboard ?? input.showInTracker,
+        showInLeaderboard: input.showInLeaderboard ?? existing?.showInLeaderboard ?? input.showInTracker,
+        countInFantasy: input.countInFantasy ?? existing?.countInFantasy ?? input.showInTracker,
         requiresPlayer: true,
         aggregateField,
         enabled: input.enabled,

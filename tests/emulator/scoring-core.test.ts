@@ -186,6 +186,62 @@ describe("required setup", () => {
       await template.set(original);
     }
   });
+
+  it("locks stats after play starts, allows color edits, and keeps retired counts", async () => {
+    const made = await call("web", "POST", "tournaments", { token: tokens.web, body: { name: "Lock", statTrackerId: "volleyball.v1" } });
+    const id = made.body.id as string;
+    const ref = db.doc(`tournaments/${id}`);
+    await ref.collection("teams").doc("ta").set({ name: "Team A", divisionId: "d1" });
+    await ref.collection("teams").doc("tb").set({ name: "Team B", divisionId: "d1" });
+    await ref.collection("divisions").doc("d1").set({ name: "Open" });
+    await ref.collection("players").doc("p01").set({ displayName: "Player A", teamId: "ta", number: 1 });
+    await ref.collection("matches").doc("m1").set({
+      teamAId: "ta", teamBId: "tb", status: "UPCOMING", scoreA: 0, scoreB: 0, currentSet: 1,
+      setScores: [{ a: 0, b: 0 }], playSeq: 0,
+    });
+    const settings = () => call("web", "GET", "tournaments/[tournamentId]/settings", { token: tokens.web, params: { tournamentId: id } });
+    const save = (body: unknown) => call("web", "PUT", "tournaments/[tournamentId]/settings", { token: tokens.web, params: { tournamentId: id }, body });
+    const before = (await settings()).body.config;
+    await call("tracker", "POST", "locks/acquire", { token: tokens.tracker, body: { tournamentId: id, matchId: "m1", teamKey: "A" } });
+    expect((await call("tracker", "POST", "tournaments/[tournamentId]/matches/[matchId]/status", {
+      token: tokens.tracker, params: { tournamentId: id, matchId: "m1" }, body: { action: "start" },
+    })).status).toBe(200);
+    expect((await call("tracker", "POST", "tournaments/[tournamentId]/matches/[matchId]/plays", {
+      token: tokens.tracker, params: { tournamentId: id, matchId: "m1" },
+      body: { teamKey: "A", entries: [{ playerId: "p01", statKey: "serve_ace" }] },
+    })).status).toBe(200);
+
+    const locked = await settings();
+    expect(locked.body.locked).toBe(true);
+    const heavier = before.stats.map((s: { key: string; points: number }) => s.key === "serve_ace" ? { ...s, points: 9 } : s);
+    const blocked = await save({ stats: heavier });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.preview.statChanges.join(" ")).toMatch(/Fantasy Pts/);
+
+    const colors = { ...before.colors, positive: "#112233" };
+    expect((await save({ colors })).status).toBe(200);
+    expect((await db.doc(`tournaments/${id}/settings/tracker`).get()).data()!.colors.positive).toBe("#112233");
+    expect((await db.doc(`tournaments/${id}/settings/tracker`).get()).data()!.stats.find((s: { key: string }) => s.key === "serve_ace").points).toBe(
+      before.stats.find((s: { key: string }) => s.key === "serve_ace").points
+    );
+
+    const overridden = await save({ stats: heavier, override: true });
+    expect(overridden.status).toBe(200);
+    expect((await db.collection("adminAudit").where("action", "==", "tournament.settings_override").get()).size).toBeGreaterThan(0);
+
+    const retired = overridden.body.config.stats.map((s: { key: string; enabled: boolean }) =>
+      s.key === "serve_ace" ? { ...s, enabled: false } : s
+    );
+    expect((await save({ stats: retired, override: true })).status).toBe(200);
+    expect((await db.doc(`tournaments/${id}/playerStats/p01`).get()).data()!.aces).toBe(1);
+    const refused = await call("tracker", "POST", "tournaments/[tournamentId]/matches/[matchId]/plays", {
+      token: tokens.tracker, params: { tournamentId: id, matchId: "m1" },
+      body: { teamKey: "A", entries: [{ playerId: "p01", statKey: "serve_ace" }] },
+    });
+    expect(refused.status).toBe(400);
+    const stats = await call("web", "GET", "tournaments/[tournamentId]/stats", { token: tokens.web, params: { tournamentId: id } });
+    expect(stats.body.statPointWeights.serve_ace).toBe(9);
+  });
 });
 
 describe("totals and corrections", () => {

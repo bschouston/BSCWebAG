@@ -44,6 +44,8 @@ type StatRow = {
   category: StatCategory;
   points: number;
   showInTracker: boolean;
+  showInLeaderboard: boolean;
+  countInFantasy: boolean;
   enabled: boolean;
 };
 
@@ -156,6 +158,8 @@ export default function SportSettingsPage({
                 : (s.category as "positive" | "positive_points" | "negative"),
           points: s.points,
           showInTracker: s.showInTracker !== false,
+          showInLeaderboard: (s.showInLeaderboard ?? s.showInTracker) !== false,
+          countInFantasy: (s.countInFantasy ?? s.showInTracker) !== false,
           enabled: s.enabled,
         }))
     );
@@ -215,6 +219,8 @@ export default function SportSettingsPage({
         category: "positive",
         points: 1,
         showInTracker: true,
+        showInLeaderboard: true,
+        countInFantasy: true,
         enabled: true,
       },
     ]);
@@ -302,7 +308,8 @@ export default function SportSettingsPage({
             category: s.category,
             points: s.points,
             showInTracker: s.showInTracker,
-            showInLeaderboard: s.showInTracker,
+            showInLeaderboard: s.showInLeaderboard,
+            countInFantasy: s.countInFantasy,
             enabled: s.enabled,
           })),
           colors,
@@ -415,11 +422,9 @@ export default function SportSettingsPage({
                 <CardTitle>Stats</CardTitle>
                 <CardDescription>
                   Each stat has a permanent <span className="font-mono text-xs">stat_key</span>{" "}
-                  attached to every recorded play. Category controls button color. Fantasy Pts
-                  weights only count toward the leaderboard total when &ldquo;Show in tracker
-                  &amp; leaderboard&rdquo; is on — that toggle also controls which columns
-                  appear, in this list&apos;s order. A stat that has recorded plays can&apos;t be
-                  deleted. Turn off &ldquo;Show in tracker &amp; leaderboard&rdquo; to hide it.
+                  attached to every recorded play. Category controls button color. Tablet,
+                  leaderboard, and Fantasy switches are separate, and new tournaments copy them.
+                  A stat that has recorded plays can&apos;t be deleted from the template.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -512,15 +517,35 @@ export default function SportSettingsPage({
                       </div>
                     </div>
 
-                    <label className="flex items-center gap-2 text-sm cursor-pointer w-fit">
-                      <Checkbox
-                        checked={s.showInTracker}
-                        onCheckedChange={(v) =>
-                          updateStat(i, { showInTracker: v === true })
-                        }
-                      />
-                      Show in tracker &amp; leaderboard
-                    </label>
+                    <div className="flex flex-wrap gap-4">
+                      <label className="flex items-center gap-2 text-sm cursor-pointer w-fit">
+                        <Checkbox
+                          checked={s.showInTracker}
+                          onCheckedChange={(v) =>
+                            updateStat(i, { showInTracker: v === true })
+                          }
+                        />
+                        Show on tablet
+                      </label>
+                      <label className="flex items-center gap-2 text-sm cursor-pointer w-fit">
+                        <Checkbox
+                          checked={s.showInLeaderboard}
+                          onCheckedChange={(v) =>
+                            updateStat(i, { showInLeaderboard: v === true })
+                          }
+                        />
+                        Show on leaderboard
+                      </label>
+                      <label className="flex items-center gap-2 text-sm cursor-pointer w-fit">
+                        <Checkbox
+                          checked={s.countInFantasy}
+                          onCheckedChange={(v) =>
+                            updateStat(i, { countInFantasy: v === true })
+                          }
+                        />
+                        Count in Fantasy
+                      </label>
+                    </div>
                   </div>
                 ))}
 

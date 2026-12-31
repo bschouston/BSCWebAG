@@ -33,17 +33,19 @@ export const TrackerStatSchema = z.object({
   label: z.string().min(1),
   shortLabel: z.string().min(1),
   category: StatCategorySchema,
-  /** Global leaderboard weight for this stat. */
+  /** Fantasy point weight for this stat. */
   points: z.number(),
-  /** When true, this stat appears on the capture page and public leaderboards. */
+  /** When true, this stat appears on the capture page. */
   showInTracker: z.boolean().default(true),
-  /** Kept in sync with showInTracker (legacy field; visibility uses showInTracker). */
-  showInLeaderboard: z.boolean().default(true),
+  /** When true, this stat appears as a leaderboard column. Missing values copy showInTracker. */
+  showInLeaderboard: z.boolean().optional(),
+  /** When true, this stat counts toward Fantasy points. Missing values copy showInTracker. */
+  countInFantasy: z.boolean().optional(),
   /** All capture stats are recorded per player. */
   requiresPlayer: z.boolean().default(true),
   /** Counter field incremented in playerStats aggregates. Immutable. */
   aggregateField: z.string().min(1),
-  /** Soft-delete flag; disabled stats stay for historical data. */
+  /** Retired stats stay for historical counts and are hidden from new capture. */
   enabled: z.boolean().default(true),
   /** Display order in the capture UI. */
   order: z.number().int(),
@@ -128,31 +130,44 @@ export function aggregateFieldFromKey(key: string): string {
   return `${camel}Count`;
 }
 
-/** Keep leaderboard visibility in sync with "Show in tracker". */
+function combinedVisibility(stat: Pick<TrackerStat, "showInTracker">): boolean {
+  return stat.showInTracker !== false;
+}
+
+/** Fill missing leaderboard and Fantasy switches from the old combined checkbox. */
 export function normalizeTrackerConfig(config: TrackerConfig): {
   config: TrackerConfig;
   changed: boolean;
 } {
   let changed = false;
   const stats = config.stats.map((s) => {
-    const show = s.showInTracker !== false;
-    if (s.showInLeaderboard === show) return s;
+    const combined = combinedVisibility(s);
+    const showInLeaderboard = s.showInLeaderboard ?? combined;
+    const countInFantasy = s.countInFantasy ?? combined;
+    if (s.showInLeaderboard === showInLeaderboard && s.countInFantasy === countInFantasy) return s;
     changed = true;
-    return { ...s, showInLeaderboard: show };
+    return { ...s, showInLeaderboard, countInFantasy };
   });
   return { config: changed ? { ...config, stats } : config, changed };
 }
 
-/** Enabled stats visible on the capture page (settings toggle, default on). */
+/** Stats available for new capture. Retired stats stay hidden. */
 export function isTrackerStatVisible(stat: Pick<TrackerStat, "enabled" | "showInTracker">): boolean {
   return stat.enabled && stat.showInTracker !== false;
 }
 
-/** Enabled stats visible on leaderboards (same toggle as capture / Show in tracker). */
+/** Leaderboard columns keep retired stats so recorded counts stay visible. */
 export function isLeaderboardStatVisible(
-  stat: Pick<TrackerStat, "enabled" | "showInTracker" | "showInLeaderboard">
+  stat: Pick<TrackerStat, "showInTracker" | "showInLeaderboard">
 ): boolean {
-  return isTrackerStatVisible(stat);
+  return (stat.showInLeaderboard ?? combinedVisibility(stat)) !== false;
+}
+
+/** Fantasy totals keep retired stats so recorded counts still score. */
+export function isFantasyStatCounted(
+  stat: Pick<TrackerStat, "showInTracker" | "countInFantasy">
+): boolean {
+  return (stat.countInFantasy ?? combinedVisibility(stat)) !== false;
 }
 
 /** Resolve button / column color for a stat category. */
@@ -183,7 +198,7 @@ export function trackerConfigCaptureStats(
 export function trackerConfigWeights(config: Pick<TrackerConfig, "stats">): Record<string, number> {
   return Object.fromEntries(
     config.stats
-      .filter(isLeaderboardStatVisible)
+      .filter(isFantasyStatCounted)
       .map((s) => [s.key, s.points])
   );
 }
@@ -210,23 +225,30 @@ export function trackerConfigLeaderboardColumns(
     }));
 }
 
-/** Enabled stats marked visible in tracker settings (settings order). */
+/** Stats shown as leaderboard columns, including retired stats (settings order). */
 export function trackerConfigLeaderboardStats(
   config: Pick<TrackerConfig, "stats">
 ): TrackerStat[] {
   return config.stats.filter(isLeaderboardStatVisible).sort((a, b) => a.order - b.order);
 }
 
+/** Stats that contribute Fantasy points, including retired stats (settings order). */
+export function trackerConfigFantasyStats(
+  config: Pick<TrackerConfig, "stats">
+): TrackerStat[] {
+  return config.stats.filter(isFantasyStatCounted).sort((a, b) => a.order - b.order);
+}
+
 /**
- * Total leaderboard Fantasy Pts for a player — only stats marked visible in
- * tracker settings contribute (counter × Fantasy Pts weight).
+ * Total Fantasy Pts for a player. Only stats marked for Fantasy scoring
+ * contribute (counter × Fantasy Pts weight), including retired stats.
  */
 export function computeLeaderboardValue(
   playerStats: Record<string, unknown>,
   config: Pick<TrackerConfig, "stats">
 ): number {
   let total = 0;
-  for (const stat of trackerConfigLeaderboardStats(config)) {
+  for (const stat of trackerConfigFantasyStats(config)) {
     const count = playerStats[stat.aggregateField];
     if (typeof count === "number") total += count * stat.points;
   }

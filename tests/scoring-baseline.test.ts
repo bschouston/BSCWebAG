@@ -83,9 +83,9 @@ const stats = { p1: { kill: 4, fault: 2, odd: 1, hidden: 5, off: 5 }, p2: { kill
 
 describe("points", () => {
   it("computes leaderboard and fantasy values", () => {
-    expect(computeLeaderboardValue(stats.p1, config)).toBe(11);
+    expect(computeLeaderboardValue(stats.p1, config)).toBe(61);
     expect(computeLeaderboardValue(stats.p2, config)).toBe(-1);
-    expect(computeFantasyTeamValue(["p1", "p2", "none"], stats, config)).toBe(10);
+    expect(computeFantasyTeamValue(["p1", "p2", "none"], stats, config)).toBe(60);
     expect(computeFantasyRosterCost(["p1", "p2"], { p1: 12, p2: -3 })).toBe(12);
   });
   it("keeps default volleyball scoring", () => {

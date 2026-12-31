@@ -42,6 +42,7 @@ export const ADMIN_AUDIT_ACTION_LABELS: Record<string, string> = {
   "weekly.set_actual_cost": "Set weekly event cost",
   "weekly.cancel_event": "Cancel weekly event",
   "weekly.no_show": "Mark no-show",
+  "tournament.settings_override": "Override tournament settings lock",
   "weekly.teams_enabled": "Teams enabled/disabled",
   "weekly.teams_lock": "Lock teams",
   "weekly.teams_unlock": "Unlock teams",

@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import {
   statKeyFromLabel,
   type SetRules,
@@ -31,6 +31,8 @@ type StatRow = {
   category: StatCategory;
   points: number;
   showInTracker: boolean;
+  showInLeaderboard: boolean;
+  countInFantasy: boolean;
   enabled: boolean;
 };
 
@@ -52,6 +54,14 @@ export default function TournamentSettingsPage({
   const [busy, setBusy] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editable, setEditable] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [lockReason, setLockReason] = useState<string | null>(null);
+  const [overrideArmed, setOverrideArmed] = useState(false);
+  const [preview, setPreview] = useState<{
+    statChanges: string[];
+    setRuleChanges: string[];
+    fantasyChanges: { displayName: string; before: number; after: number }[];
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [stats, setStats] = useState<StatRow[]>([]);
@@ -76,6 +86,8 @@ export default function TournamentSettingsPage({
                 : (s.category as "positive" | "positive_points" | "negative"),
           points: s.points,
           showInTracker: s.showInTracker !== false,
+          showInLeaderboard: (s.showInLeaderboard ?? s.showInTracker) !== false,
+          countInFantasy: (s.countInFantasy ?? s.showInTracker) !== false,
           enabled: s.enabled,
         }))
     );
@@ -110,6 +122,10 @@ export default function TournamentSettingsPage({
         if (!res.ok) throw new Error(data?.error ?? "Failed to load settings");
         applyConfig(data.config as TrackerConfig);
         setEditable(data.editable === true);
+        setLocked(data.locked === true);
+        setLockReason(typeof data.lockReason === "string" ? data.lockReason : null);
+        setOverrideArmed(false);
+        setPreview(null);
       } catch (e: unknown) {
         setError(e instanceof Error ? e.message : "Failed to load settings");
       } finally {
@@ -146,44 +162,57 @@ export default function TournamentSettingsPage({
     return null;
   }, [stats]);
 
-  const save = async () => {
+  const statsEditable = editable && (!locked || overrideArmed);
+  const payload = () => {
+    const toSave = stats.filter((s, i, arr) => {
+      if (!s.enabled && s.key) {
+        const slug = statKeyFromLabel(s.label);
+        return !arr.some(
+          (o, j) => j !== i && o.enabled && !o.key && statKeyFromLabel(o.label) === slug
+        );
+      }
+      return true;
+    });
+    return {
+      stats: toSave.map((s) => ({
+        key: s.key,
+        label: s.label.trim(),
+        shortLabel: s.shortLabel.trim(),
+        category: s.category,
+        points: s.points,
+        showInTracker: s.showInTracker,
+        showInLeaderboard: s.showInLeaderboard,
+        countInFantasy: s.countInFantasy,
+        enabled: s.enabled,
+      })),
+      colors,
+      layout: { playerGridColumns: gridColumns, playerLayout },
+      setRules,
+    };
+  };
+
+  const save = async (override = false) => {
     if (!editable || validationError || !colors || !setRules) return;
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      const toSave = stats.filter((s, i, arr) => {
-        if (!s.enabled && s.key) {
-          const slug = statKeyFromLabel(s.label);
-          return !arr.some(
-            (o, j) => j !== i && o.enabled && !o.key && statKeyFromLabel(o.label) === slug
-          );
-        }
-        return true;
-      });
       const res = await fetch(`/api/tournaments/${tournamentId}/settings`, {
         method: "PUT",
         headers: await authHeaders(),
-        body: JSON.stringify({
-          stats: toSave.map((s) => ({
-            key: s.key,
-            label: s.label.trim(),
-            shortLabel: s.shortLabel.trim(),
-            category: s.category,
-            points: s.points,
-            showInTracker: s.showInTracker,
-            showInLeaderboard: s.showInTracker,
-            enabled: s.enabled,
-          })),
-          colors,
-          layout: { playerGridColumns: gridColumns, playerLayout },
-          setRules,
-        }),
+        body: JSON.stringify({ ...payload(), override }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data?.preview) {
+        setPreview(data.preview);
+        setError(data?.error ?? "Review the lock override before saving.");
+        return;
+      }
       if (!res.ok) throw new Error(data?.error ?? "Failed to save settings");
       applyConfig(data.config as TrackerConfig);
-      setNotice("Settings saved for this tournament");
+      setPreview(null);
+      setOverrideArmed(false);
+      setNotice(override ? "Settings override saved and logged" : "Settings saved for this tournament");
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to save settings");
     } finally {
@@ -203,13 +232,20 @@ export default function TournamentSettingsPage({
             sport template does not change them. The unlock passcode stays on the sport template.
           </p>
         </div>
-        <Button
-          onClick={() => void save()}
-          disabled={!editable || saving || busy || !!validationError}
-          className="bg-[#1a3556] font-bold text-white dark:bg-[#ffd700] dark:text-[#122540] disabled:bg-muted disabled:text-foreground disabled:opacity-100"
-        >
-          {saving ? "Saving…" : "Save settings"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {locked && editable && !overrideArmed && (
+            <Button variant="outline" onClick={() => setOverrideArmed(true)}>
+              Override lock
+            </Button>
+          )}
+          <Button
+            onClick={() => void save(false)}
+            disabled={!editable || saving || busy || !!validationError}
+            className="bg-[#1a3556] font-bold text-white dark:bg-[#ffd700] dark:text-[#122540] disabled:bg-muted disabled:text-foreground disabled:opacity-100"
+          >
+            {saving ? "Saving…" : overrideArmed ? "Review override" : "Save settings"}
+          </Button>
+        </div>
       </div>
 
       {!editable && !busy && (
@@ -217,7 +253,60 @@ export default function TournamentSettingsPage({
           This tournament is archived or frozen, so its settings are read-only.
         </p>
       )}
-      {(error || validationError) && (
+      {locked && editable && (
+        <p className="text-sm text-[#1a3556] dark:text-[#ffd700]">
+          {lockReason ?? "Play has started."} Stats, weights, and set rules are locked. Colors and
+          layout can still be saved. An admin override needs a preview and is written to the audit log.
+        </p>
+      )}
+      {preview && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Override preview</CardTitle>
+            <CardDescription>
+              Confirm these changes before they rewrite this tournament’s locked settings.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm text-foreground">
+            {preview.statChanges.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5">
+                {preview.statChanges.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            )}
+            {preview.setRuleChanges.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5">
+                {preview.setRuleChanges.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            )}
+            {preview.fantasyChanges.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5">
+                {preview.fantasyChanges.map((row) => (
+                  <li key={row.displayName}>
+                    {row.displayName}: Fantasy Pts {row.before} → {row.after}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={() => void save(true)}
+                disabled={saving}
+                className="bg-[#1a3556] font-bold text-white dark:bg-[#ffd700] dark:text-[#122540]"
+              >
+                Confirm override
+              </Button>
+              <Button variant="outline" onClick={() => setPreview(null)}>
+                Cancel
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+      {(error || (!busy && validationError)) && (
         <p className="text-sm text-destructive">{error ?? validationError}</p>
       )}
       {notice && <p className="text-sm text-[#1a3556] dark:text-[#ffd700]">{notice}</p>}
@@ -230,8 +319,8 @@ export default function TournamentSettingsPage({
             <CardHeader>
               <CardTitle>Stats</CardTitle>
               <CardDescription>
-                Each stat keeps a permanent key. Fantasy points count toward the leaderboard when
-                “Show in tracker &amp; leaderboard” is on.
+                Each stat keeps a permanent key. Retiring a stat hides its tablet button and keeps
+                recorded counts. Tracker, leaderboard, and Fantasy switches are separate.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -251,19 +340,19 @@ export default function TournamentSettingsPage({
                       {s.key ?? "(key auto-generated on save)"}
                     </span>
                     <div className="ml-auto flex items-center gap-1">
-                      <Button variant="ghost" size="icon" onClick={() => moveStat(i, -1)} disabled={!editable || i === 0} aria-label="Move up">
+                      <Button variant="ghost" size="icon" onClick={() => moveStat(i, -1)} disabled={!statsEditable || i === 0} aria-label="Move up">
                         <ArrowUp className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon" onClick={() => moveStat(i, 1)} disabled={!editable || i === stats.length - 1} aria-label="Move down">
+                      <Button variant="ghost" size="icon" onClick={() => moveStat(i, 1)} disabled={!statsEditable || i === stats.length - 1} aria-label="Move down">
                         <ArrowDown className="h-4 w-4" />
                       </Button>
                       {s.enabled ? (
-                        <Button variant="ghost" size="icon" onClick={() => updateStat(i, { enabled: false })} disabled={!editable} aria-label="Disable stat">
-                          <Trash2 className="h-4 w-4 text-destructive" />
+                        <Button variant="ghost" size="sm" onClick={() => updateStat(i, { enabled: false })} disabled={!statsEditable}>
+                          Retire
                         </Button>
                       ) : (
-                        <Button variant="outline" size="sm" onClick={() => updateStat(i, { enabled: true })} disabled={!editable}>
-                          Re-enable
+                        <Button variant="outline" size="sm" onClick={() => updateStat(i, { enabled: true })} disabled={!statsEditable}>
+                          Restore
                         </Button>
                       )}
                     </div>
@@ -271,17 +360,17 @@ export default function TournamentSettingsPage({
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="space-y-1">
                       <Label className="text-xs">Label</Label>
-                      <Input value={s.label} disabled={!editable} onChange={(e) => updateStat(i, { label: e.target.value })} />
+                      <Input value={s.label} disabled={!statsEditable} onChange={(e) => updateStat(i, { label: e.target.value })} />
                     </div>
                     <div className="space-y-1">
                       <Label className="text-xs">Button label</Label>
-                      <Input value={s.shortLabel} maxLength={12} disabled={!editable} onChange={(e) => updateStat(i, { shortLabel: e.target.value })} />
+                      <Input value={s.shortLabel} maxLength={12} disabled={!statsEditable} onChange={(e) => updateStat(i, { shortLabel: e.target.value })} />
                     </div>
                     <div className="space-y-1">
                       <Label className="text-xs">Category</Label>
                       <Select
                         value={s.category}
-                        disabled={!editable}
+                        disabled={!statsEditable}
                         onValueChange={(v) => updateStat(i, { category: v as StatCategory })}
                       >
                         <SelectTrigger>
@@ -301,29 +390,56 @@ export default function TournamentSettingsPage({
                       <Input
                         type="number"
                         step="0.5"
-                        disabled={!editable}
+                        disabled={!statsEditable}
                         value={Number.isFinite(s.points) ? s.points : ""}
                         onChange={(e) => updateStat(i, { points: Number(e.target.value) })}
                       />
                     </div>
                   </div>
-                  <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={s.showInTracker}
-                      disabled={!editable}
-                      onCheckedChange={(v) => updateStat(i, { showInTracker: v === true })}
-                    />
-                    Show in tracker &amp; leaderboard
-                  </label>
+                  <div className="flex flex-wrap gap-4">
+                    <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={s.showInTracker}
+                        disabled={!statsEditable}
+                        onCheckedChange={(v) => updateStat(i, { showInTracker: v === true })}
+                      />
+                      Show on tablet
+                    </label>
+                    <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={s.showInLeaderboard}
+                        disabled={!statsEditable}
+                        onCheckedChange={(v) => updateStat(i, { showInLeaderboard: v === true })}
+                      />
+                      Show on leaderboard
+                    </label>
+                    <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={s.countInFantasy}
+                        disabled={!statsEditable}
+                        onCheckedChange={(v) => updateStat(i, { countInFantasy: v === true })}
+                      />
+                      Count in Fantasy
+                    </label>
+                  </div>
                 </div>
               ))}
               <Button
                 variant="outline"
-                disabled={!editable}
+                disabled={!statsEditable}
                 onClick={() =>
                   setStats((prev) => [
                     ...prev,
-                    { label: "", shortLabel: "", category: "positive", points: 1, showInTracker: true, enabled: true },
+                    {
+                      label: "",
+                      shortLabel: "",
+                      category: "positive",
+                      points: 1,
+                      showInTracker: true,
+                      showInLeaderboard: true,
+                      countInFantasy: true,
+                      enabled: true,
+                    },
                   ])
                 }
                 className="w-full"
@@ -425,7 +541,7 @@ export default function TournamentSettingsPage({
                     <Input
                       type="number"
                       min={1}
-                      disabled={!editable}
+                      disabled={!statsEditable}
                       value={setRules[key]}
                       onChange={(e) =>
                         setSetRules({

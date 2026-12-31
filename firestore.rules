@@ -287,6 +287,12 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Settings lock overrides are written by the admin API only.
+      match /settingsAudit/{id} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+
       // Locks and PII mirrors stay server-only.
       match /locks/{lockId} {
         allow read, write: if false;
