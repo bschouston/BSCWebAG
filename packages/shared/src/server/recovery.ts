@@ -116,7 +116,7 @@ export async function removeMatches(db: Firestore, tournamentId: string, kind: R
   if (!snap.exists) throw new Error("Tournament not found");
   assertSnapshotWritable(snap, "rebuild");
   const tournament = snap.data()!;
-  const { engine } = await scoringContextFor(db, tournament);
+  const { engine } = await scoringContextFor(db, tournamentId, tournament);
   const [saved, teams, name] = await Promise.all([loadMatches(ref, matchIds), ref.collection("teams").get(), actorName(db, actor)]);
 
   const names = Object.fromEntries(teams.docs.map((d) => [d.id, String(d.data().name ?? d.id)]));

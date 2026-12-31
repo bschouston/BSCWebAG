@@ -86,7 +86,7 @@ export async function rebuildTournamentAggregates(db: Firestore, tournamentId: s
   const snap = await ref.get();
   if (!snap.exists) throw new Error("Tournament not found");
   assertSnapshotWritable(snap, "rebuild");
-  const { engine, config, statsByKey } = await scoringContextFor(db, snap.data());
+  const { engine, config, statsByKey } = await scoringContextFor(db, tournamentId, snap.data());
   const fields = new Set(config.stats.map((s) => s.aggregateField));
 
   const [players, teams, matches, existing] = await Promise.all(

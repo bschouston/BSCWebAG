@@ -134,16 +134,15 @@ export function TournamentTabs({
     }
   }, [enabledTabs, activeTab]);
 
-  // Leaderboard columns come only from live trackerConfigs/{sport}.
-  // No sport-container defaultConfig seed — wait until Tracker is configured.
+  // Leaderboard columns come from this tournament's saved tracker settings.
   useEffect(() => {
-    if (!db || !sport) {
+    if (!db) {
       setConfigStats([]);
       setLeaderboardColumns([]);
       setPointsColumnColor(undefined);
       return;
     }
-    return onSnapshot(doc(db, "trackerConfigs", sport), (snap) => {
+    return onSnapshot(doc(db, "tournaments", tournamentId, "settings", "tracker"), (snap) => {
       const data = snap.data() as any;
       if (!snap.exists() || !data?.stats || !Array.isArray(data.stats)) {
         setConfigStats([]);
@@ -152,7 +151,7 @@ export function TournamentTabs({
         return;
       }
       const { config } = normalizeTrackerConfig({
-        sport,
+        sport: typeof data.sport === "string" ? data.sport : sport,
         stats: data.stats,
         colors: data.colors,
         layout: data.layout,
@@ -162,7 +161,7 @@ export function TournamentTabs({
       setLeaderboardColumns(trackerConfigLeaderboardColumns(config));
       setPointsColumnColor(colorForStatCategory(config.colors, "positive_points"));
     });
-  }, [sport]);
+  }, [tournamentId, sport]);
 
   useEffect(() => {
     if (!db) return;

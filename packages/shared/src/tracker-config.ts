@@ -2,11 +2,10 @@ import { z } from "zod";
 import type { StatOutcome } from "./stat-keys";
 
 /**
- * Global per-sport tracker configuration, stored in Firestore at
- * `trackerConfigs/{sport}`. This is the single source of truth for which
- * stats exist, their category (colors), leaderboard points, capture layout
- * and set rules. Both the tracker capture UI and the web leaderboards read
- * from it; edits happen in the tracker settings page.
+ * Per-sport tracker template, stored in Firestore at `trackerConfigs/{sport}`.
+ * Creating or converting a tournament copies it to
+ * `tournaments/{id}/settings/tracker`. Scoring, tablets, leaderboards, and
+ * Fantasy read that tournament copy.
  *
  * Starting values for each sport live in sport-containers/*.
  */

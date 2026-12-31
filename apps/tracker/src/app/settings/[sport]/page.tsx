@@ -391,8 +391,8 @@ export default function SportSettingsPage({
               {sportDef.name} tracker settings
             </h1>
             <p className="text-muted-foreground mt-1">
-              Stats, colors, layout and set rules apply to all {sportDef.name.toLowerCase()}{" "}
-              tournaments.
+              Stats, colors, layout and set rules are the template for future{" "}
+              {sportDef.name.toLowerCase()} tournaments. Existing tournaments keep their own copy.
             </p>
           </div>
           <Button onClick={() => void save()} disabled={saving || busy || !!validationError} className="font-bold">

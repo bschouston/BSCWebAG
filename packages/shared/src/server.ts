@@ -2,6 +2,7 @@
 export * from "./server/trackers";
 export * from "./server/scoring";
 export * from "./server/recovery";
+export * from "./server/tracker-settings-write";
 import { RecoveryError } from "./server/recovery";
 import { scoringErrorResponse } from "./server/trackers";
 

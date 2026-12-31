@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { MISSING_STAT_TRACKER_MESSAGE, readStatTrackerId } from "@bsc/shared";
-import { getRegisteredTracker } from "@bsc/shared/server";
+import { MISSING_STAT_TRACKER_MESSAGE, readStatTrackerId, trackerConfigWeights } from "@bsc/shared";
+import { loadScoringContext, tournamentErrorResponse } from "@bsc/shared/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
 
@@ -31,23 +31,25 @@ export async function GET(
   if (!tournamentSnap.exists) {
     return NextResponse.json({ error: "Tournament not found" }, { status: 404 });
   }
-  const tournament = tournamentSnap.data() as { statTrackerId?: unknown; statPointWeights?: unknown };
+  const tournament = tournamentSnap.data() as { statTrackerId?: unknown };
   const statTrackerId = readStatTrackerId(tournament?.statTrackerId);
   if (!statTrackerId) {
     return NextResponse.json({ error: MISSING_STAT_TRACKER_MESSAGE }, { status: 409 });
   }
-  const storedWeights = tournament?.statPointWeights;
-  const statPointWeights =
-    storedWeights && typeof storedWeights === "object" && !Array.isArray(storedWeights)
-      ? storedWeights
-      : null;
-
-  const tracker = await getRegisteredTracker(adminDb, statTrackerId);
+  let scoring;
+  try {
+    scoring = await loadScoringContext(adminDb, tournamentId);
+  } catch (err) {
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused;
+    throw err;
+  }
 
   return NextResponse.json({
     statTrackerId,
-    trackerSport: tracker?.sport ?? null,
-    statPointWeights,
+    trackerSport: scoring.sport,
+    statPointWeights: trackerConfigWeights(scoring.config),
+    trackerConfig: scoring.config,
     playerStats: playerStatsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
     teamStats: teamStatsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
     teams: teamsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),

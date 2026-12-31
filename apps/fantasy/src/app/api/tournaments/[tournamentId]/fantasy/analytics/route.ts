@@ -8,7 +8,7 @@ import {
   trackerConfigLeaderboardColumns,
   type TrackerConfig,
 } from "@bsc/shared";
-import { getRegisteredTracker } from "@bsc/shared/server";
+import { loadScoringContext, tournamentErrorResponse } from "@bsc/shared/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireFantasyAdmin } from "@/lib/server-auth";
 
@@ -42,11 +42,14 @@ export async function GET(
   if (!statTrackerId) {
     return NextResponse.json({ error: MISSING_STAT_TRACKER_MESSAGE }, { status: 409 });
   }
-  const sport = (await getRegisteredTracker(adminDb, statTrackerId))?.sport;
-  const trackerSnap = sport ? await adminDb.collection("trackerConfigs").doc(sport).get() : null;
-  const trackerConfig = trackerSnap?.exists
-    ? (trackerSnap.data() as TrackerConfig)
-    : null;
+  let trackerConfig: TrackerConfig | null = null;
+  try {
+    trackerConfig = (await loadScoringContext(adminDb, tournamentId)).config;
+  } catch (err) {
+    const refused = tournamentErrorResponse(err);
+    if (refused) return refused as NextResponse;
+    throw err;
+  }
 
   const fantasyConfig = configSnap.exists
     ? { ...defaultFantasyConfig(), ...(configSnap.data() as object) }

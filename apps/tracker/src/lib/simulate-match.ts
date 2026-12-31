@@ -81,7 +81,7 @@ export async function simulateTournamentMatch(
   if (!playersA.length) throw new Error("Team A has no rostered players");
   if (!playersB.length) throw new Error("Team B has no rostered players");
 
-  const { engine, config } = await scoringContextFor(adminDb, tournament);
+  const { engine, config } = await scoringContextFor(adminDb, tournamentId, tournament);
   const visibleStats = config.stats.filter(
     (s) => isTrackerStatVisible(s) && s.requiresPlayer
   );

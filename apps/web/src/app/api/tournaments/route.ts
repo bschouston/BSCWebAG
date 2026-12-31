@@ -6,7 +6,12 @@ import {
 } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin, verifyAuth } from "@/lib/auth/server-auth";
-import { scoringFieldsForNewTournament, tournamentErrorResponse } from "@bsc/shared/server";
+import {
+  scoringFieldsForNewTournament,
+  tournamentErrorResponse,
+  tournamentTrackerSettingsDoc,
+  tournamentTrackerSettingsRef,
+} from "@bsc/shared/server";
 
 export const dynamic = "force-dynamic";
 
@@ -150,11 +155,12 @@ export async function POST(req: NextRequest) {
     if (!statTrackerId) {
       return NextResponse.json({ error: "statTrackerId is required" }, { status: 400 });
     }
-    const { fields } = await scoringFieldsForNewTournament(adminDb, statTrackerId);
+    const { fields, config } = await scoringFieldsForNewTournament(adminDb, statTrackerId);
 
     const now = Timestamp.now();
     const ref = adminDb.collection("tournaments").doc();
-    await ref.set({
+    const batch = adminDb.batch();
+    batch.set(ref, {
       name,
       status,
       statTrackerVersion: body?.statTrackerVersion ?? null,
@@ -165,6 +171,8 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
       createdBy: user.uid,
     });
+    batch.set(tournamentTrackerSettingsRef(adminDb, ref.id), tournamentTrackerSettingsDoc(config));
+    await batch.commit();
 
     return NextResponse.json({ id: ref.id });
   } catch (err) {

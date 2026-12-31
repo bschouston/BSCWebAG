@@ -281,6 +281,12 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Per-tournament tracker settings snapshot. Same readers as the tournament.
+      match /settings/{docId} {
+        allow read: if canReadTournament(tournamentId);
+        allow write: if false;
+      }
+
       // Locks and PII mirrors stay server-only.
       match /locks/{lockId} {
         allow read, write: if false;

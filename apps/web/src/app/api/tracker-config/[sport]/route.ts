@@ -14,7 +14,7 @@ export async function GET(
 
   const { sport } = await params;
   try {
-    const { config } = await loadTrackerConfig(getAdminDb(), sport, { persist: true });
+    const { config } = await loadTrackerConfig(getAdminDb(), sport);
     return NextResponse.json({ config });
   } catch (err) {
     const refused = tournamentErrorResponse(err);

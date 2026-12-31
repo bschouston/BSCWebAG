@@ -55,7 +55,7 @@ type PlayRow = {
   createdAt?: string | null;
 };
 
-// Leaderboard columns come only from live trackerConfigs/{sport} (no seed fallback).
+// Leaderboard columns come from this tournament's saved tracker settings.
 
 export default function StatsPage({ params }: { params: Promise<{ tournamentId: string }> }) {
   const { tournamentId } = use(params);
@@ -108,10 +108,8 @@ export default function StatsPage({ params }: { params: Promise<{ tournamentId: 
       setLoading(false);
       return;
     }
-    const cfgRes = await fetch(`/api/tracker-config/${data.trackerSport}`, { headers });
-    const cfgData = await cfgRes.json().catch(() => ({}));
-    if (cfgRes.ok) setConfig(cfgData.config as TrackerConfig);
-    else setTrackerMessage(cfgData?.error ?? "Tracker settings could not be loaded.");
+    if (data.trackerConfig) setConfig(data.trackerConfig as TrackerConfig);
+    else setTrackerMessage("This tournament has no saved tracker settings.");
     setLoading(false);
   };
 
@@ -276,8 +274,8 @@ export default function StatsPage({ params }: { params: Promise<{ tournamentId: 
           <div>
             <CardTitle>Player leaderboard</CardTitle>
             <CardDescription>
-              Counters × point weights, computed live. Stats and point weights are managed in
-              Tracker settings.
+              Counters × point weights, computed live. Stats and point weights are managed on this
+              tournament's Settings tab.
             </CardDescription>
           </div>
           <div className="flex gap-2">

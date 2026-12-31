@@ -73,6 +73,7 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("lifecycle and archive", () => {
     const res = await call("web", "POST", "admin/tournaments/convert", { token: admin, body: { eventId: "conv", statTrackerId: "volleyball.v1", playerProfile: { nameFieldIds: ["firstName"], fields: [] } } });
     expect(res.status).toBeLessThan(300);
     expect((await db.doc(`tournaments/${res.body.tournamentId}`).get()).data()).toMatchObject({ status: "DRAFT", publicLiveEnabled: false });
+    expect((await db.doc(`tournaments/${res.body.tournamentId}/settings/tracker`).get()).exists).toBe(true);
   });
 
   it("allows only admin corrections when completed", async () => {

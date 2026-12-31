@@ -16,7 +16,7 @@ export async function isKnownSport(sport: string): Promise<boolean> {
 }
 
 export function loadSettings(sport: string) {
-  return loadTrackerConfig(getAdminDb(), sport, { persist: true });
+  return loadTrackerConfig(getAdminDb(), sport);
 }
 
 export async function getTrackerConfig(sport: string) {

@@ -1,0 +1,446 @@
+"use client";
+
+import { use, useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import {
+  statKeyFromLabel,
+  type SetRules,
+  type StatCategory,
+  type TrackerColors,
+  type TrackerConfig,
+} from "@bsc/shared";
+import { useAuth } from "@/lib/auth-context";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+
+type StatRow = {
+  key?: string;
+  label: string;
+  shortLabel: string;
+  category: StatCategory;
+  points: number;
+  showInTracker: boolean;
+  enabled: boolean;
+};
+
+const CATEGORY_LABELS: Record<"positive" | "positive_points" | "negative", string> = {
+  positive: "Positive",
+  positive_points: "Positive points",
+  negative: "Negative",
+};
+const CATEGORY_ORDER = ["positive", "positive_points", "negative"] as const;
+
+export default function TournamentSettingsPage({
+  params,
+}: {
+  params: Promise<{ tournamentId: string }>;
+}) {
+  const { tournamentId } = use(params);
+  const { user } = useAuth();
+
+  const [busy, setBusy] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [editable, setEditable] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [stats, setStats] = useState<StatRow[]>([]);
+  const [colors, setColors] = useState<TrackerColors | null>(null);
+  const [gridColumns, setGridColumns] = useState<2 | 3>(3);
+  const [playerLayout, setPlayerLayout] = useState<"grid" | "rows">("grid");
+  const [setRules, setSetRules] = useState<SetRules | null>(null);
+
+  const applyConfig = (config: TrackerConfig) => {
+    setStats(
+      [...config.stats]
+        .sort((a, b) => a.order - b.order)
+        .map((s) => ({
+          key: s.key,
+          label: s.label,
+          shortLabel: s.shortLabel,
+          category:
+            s.category === "positive_scoring"
+              ? "positive_points"
+              : s.category === "negative_scoring"
+                ? "negative"
+                : (s.category as "positive" | "positive_points" | "negative"),
+          points: s.points,
+          showInTracker: s.showInTracker !== false,
+          enabled: s.enabled,
+        }))
+    );
+    setColors({
+      ...config.colors,
+      positive_points:
+        config.colors.positive_points || config.colors.positive_scoring || "#22c55e",
+    });
+    setGridColumns(config.layout.playerGridColumns);
+    setPlayerLayout(config.layout.playerLayout ?? "grid");
+    setSetRules(config.setRules ?? null);
+  };
+
+  const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const token = await user?.getIdToken();
+    return {
+      "content-type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    const run = async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/tournaments/${tournamentId}/settings`, {
+          headers: await authHeaders(),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error ?? "Failed to load settings");
+        applyConfig(data.config as TrackerConfig);
+        setEditable(data.editable === true);
+      } catch (e: unknown) {
+        setError(e instanceof Error ? e.message : "Failed to load settings");
+      } finally {
+        setBusy(false);
+      }
+    };
+    void run();
+  }, [user, tournamentId, authHeaders]);
+
+  const updateStat = (index: number, patch: Partial<StatRow>) => {
+    setStats((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+  };
+
+  const moveStat = (index: number, dir: -1 | 1) => {
+    setStats((prev) => {
+      const next = [...prev];
+      const target = index + dir;
+      if (target < 0 || target >= next.length) return prev;
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const validationError = useMemo(() => {
+    for (const s of stats) {
+      if (!s.label.trim()) return "Every stat needs a label";
+      if (!s.shortLabel.trim()) return "Every stat needs a short label";
+      if (!Number.isFinite(s.points)) return "Fantasy Pts must be a number";
+    }
+    if (!stats.some((s) => s.enabled)) return "At least one stat must be enabled";
+    if (!stats.some((s) => s.enabled && s.showInTracker)) {
+      return "At least one stat must be shown in the tracker";
+    }
+    return null;
+  }, [stats]);
+
+  const save = async () => {
+    if (!editable || validationError || !colors || !setRules) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const toSave = stats.filter((s, i, arr) => {
+        if (!s.enabled && s.key) {
+          const slug = statKeyFromLabel(s.label);
+          return !arr.some(
+            (o, j) => j !== i && o.enabled && !o.key && statKeyFromLabel(o.label) === slug
+          );
+        }
+        return true;
+      });
+      const res = await fetch(`/api/tournaments/${tournamentId}/settings`, {
+        method: "PUT",
+        headers: await authHeaders(),
+        body: JSON.stringify({
+          stats: toSave.map((s) => ({
+            key: s.key,
+            label: s.label.trim(),
+            shortLabel: s.shortLabel.trim(),
+            category: s.category,
+            points: s.points,
+            showInTracker: s.showInTracker,
+            showInLeaderboard: s.showInTracker,
+            enabled: s.enabled,
+          })),
+          colors,
+          layout: { playerGridColumns: gridColumns, playerLayout },
+          setRules,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error ?? "Failed to save settings");
+      applyConfig(data.config as TrackerConfig);
+      setNotice("Settings saved for this tournament");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-extrabold tracking-tight text-[#1a3556] dark:text-white">
+            Tournament settings
+          </h2>
+          <p className="text-muted-foreground mt-1">
+            These stats, colors, layout, and set rules belong to this tournament. Changing the
+            sport template does not change them. The unlock passcode stays on the sport template.
+          </p>
+        </div>
+        <Button
+          onClick={() => void save()}
+          disabled={!editable || saving || busy || !!validationError}
+          className="bg-[#1a3556] font-bold text-white dark:bg-[#ffd700] dark:text-[#122540] disabled:bg-muted disabled:text-foreground disabled:opacity-100"
+        >
+          {saving ? "Saving…" : "Save settings"}
+        </Button>
+      </div>
+
+      {!editable && !busy && (
+        <p className="text-sm text-muted-foreground">
+          This tournament is archived or frozen, so its settings are read-only.
+        </p>
+      )}
+      {(error || validationError) && (
+        <p className="text-sm text-destructive">{error ?? validationError}</p>
+      )}
+      {notice && <p className="text-sm text-[#1a3556] dark:text-[#ffd700]">{notice}</p>}
+
+      {busy ? (
+        <div className="text-muted-foreground">Loading settings…</div>
+      ) : (
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle>Stats</CardTitle>
+              <CardDescription>
+                Each stat keeps a permanent key. Fantasy points count toward the leaderboard when
+                “Show in tracker &amp; leaderboard” is on.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {stats.map((s, i) => (
+                <div
+                  key={s.key ?? `new-${i}`}
+                  className={cn("space-y-3 rounded-xl border p-3", !s.enabled && "opacity-50")}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    {colors && (
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-full"
+                        style={{ backgroundColor: colors[s.category] }}
+                      />
+                    )}
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {s.key ?? "(key auto-generated on save)"}
+                    </span>
+                    <div className="ml-auto flex items-center gap-1">
+                      <Button variant="ghost" size="icon" onClick={() => moveStat(i, -1)} disabled={!editable || i === 0} aria-label="Move up">
+                        <ArrowUp className="h-4 w-4" />
+                      </Button>
+                      <Button variant="ghost" size="icon" onClick={() => moveStat(i, 1)} disabled={!editable || i === stats.length - 1} aria-label="Move down">
+                        <ArrowDown className="h-4 w-4" />
+                      </Button>
+                      {s.enabled ? (
+                        <Button variant="ghost" size="icon" onClick={() => updateStat(i, { enabled: false })} disabled={!editable} aria-label="Disable stat">
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      ) : (
+                        <Button variant="outline" size="sm" onClick={() => updateStat(i, { enabled: true })} disabled={!editable}>
+                          Re-enable
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Label</Label>
+                      <Input value={s.label} disabled={!editable} onChange={(e) => updateStat(i, { label: e.target.value })} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Button label</Label>
+                      <Input value={s.shortLabel} maxLength={12} disabled={!editable} onChange={(e) => updateStat(i, { shortLabel: e.target.value })} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Category</Label>
+                      <Select
+                        value={s.category}
+                        disabled={!editable}
+                        onValueChange={(v) => updateStat(i, { category: v as StatCategory })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CATEGORY_ORDER.map((c) => (
+                            <SelectItem key={c} value={c}>
+                              {CATEGORY_LABELS[c]}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Fantasy Pts</Label>
+                      <Input
+                        type="number"
+                        step="0.5"
+                        disabled={!editable}
+                        value={Number.isFinite(s.points) ? s.points : ""}
+                        onChange={(e) => updateStat(i, { points: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+                  <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={s.showInTracker}
+                      disabled={!editable}
+                      onCheckedChange={(v) => updateStat(i, { showInTracker: v === true })}
+                    />
+                    Show in tracker &amp; leaderboard
+                  </label>
+                </div>
+              ))}
+              <Button
+                variant="outline"
+                disabled={!editable}
+                onClick={() =>
+                  setStats((prev) => [
+                    ...prev,
+                    { label: "", shortLabel: "", category: "positive", points: 1, showInTracker: true, enabled: true },
+                  ])
+                }
+                className="w-full"
+              >
+                <Plus className="mr-1.5 h-4 w-4" /> Add stat
+              </Button>
+            </CardContent>
+          </Card>
+
+          {colors && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Category colors</CardTitle>
+                <CardDescription>Stat button colors on the capture page.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {CATEGORY_ORDER.map((c) => (
+                  <div key={c} className="space-y-1.5">
+                    <Label className="text-xs">{CATEGORY_LABELS[c]}</Label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        disabled={!editable}
+                        value={colors[c]}
+                        onChange={(e) => setColors({ ...colors, [c]: e.target.value })}
+                        className="h-9 w-12 cursor-pointer rounded border bg-background"
+                      />
+                      <span className="font-mono text-xs text-muted-foreground">{colors[c]}</span>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Capture layout</CardTitle>
+              <CardDescription>How the players are arranged on the capture page.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-wrap gap-3">
+                {([2, 3] as const).map((cols) => (
+                  <button
+                    key={cols}
+                    type="button"
+                    disabled={!editable}
+                    onClick={() => {
+                      setPlayerLayout("grid");
+                      setGridColumns(cols);
+                    }}
+                    className={cn(
+                      "rounded-xl border px-5 py-3 text-sm font-semibold transition-colors",
+                      playerLayout === "grid" && gridColumns === cols
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "hover:bg-muted/60"
+                    )}
+                  >
+                    {cols} × {Math.ceil(6 / cols)} grid
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={!editable}
+                  onClick={() => setPlayerLayout("rows")}
+                  className={cn(
+                    "rounded-xl border px-5 py-3 text-sm font-semibold transition-colors",
+                    playerLayout === "rows"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "hover:bg-muted/60"
+                  )}
+                >
+                  Rows
+                </button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {setRules && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Set rules</CardTitle>
+                <CardDescription>
+                  These rules apply to matches in this tournament.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                {(
+                  [
+                    ["Total sets", "totalSets"],
+                    ["Sets to win", "setsToWin"],
+                    ["Points per set", "pointsToWinSet"],
+                    ["Deciding set points", "pointsToWinDecidingSet"],
+                    ["Win by", "winBy"],
+                  ] as const
+                ).map(([label, key]) => (
+                  <div key={key} className="space-y-1">
+                    <Label className="text-xs">{label}</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      disabled={!editable}
+                      value={setRules[key]}
+                      onChange={(e) =>
+                        setSetRules({
+                          ...setRules,
+                          [key]: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

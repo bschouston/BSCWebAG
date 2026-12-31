@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
-  getDoc,
   doc,
   onSnapshot,
   type DocumentData,
@@ -134,32 +133,14 @@ export function useLiveTournamentStats(tournamentId: string | undefined) {
   );
 
   useEffect(() => {
-    if (!statTrackerId) {
+    if (!tournamentId) {
       setConfig(null);
       return;
     }
-    let cancelled = false;
-    let unsub: (() => void) | undefined;
-    getDoc(doc(db, "sportTrackers", statTrackerId))
-      .then((reg) => {
-        if (cancelled) return;
-        const sport = reg.data()?.sport;
-        if (typeof sport !== "string" || !sport) {
-          setConfig(null);
-          return;
-        }
-        unsub = onSnapshot(doc(db, "trackerConfigs", sport), (snap) => {
-          setConfig(snap.exists() ? (snap.data() as TrackerConfig) : null);
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setConfig(null);
-      });
-    return () => {
-      cancelled = true;
-      unsub?.();
-    };
-  }, [statTrackerId]);
+    return onSnapshot(doc(db, "tournaments", tournamentId, "settings", "tracker"), (snap) => {
+      setConfig(snap.exists() ? (snap.data() as TrackerConfig) : null);
+    });
+  }, [tournamentId]);
 
   useEffect(() => {
     if (!tournamentId) return;

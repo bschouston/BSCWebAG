@@ -14,7 +14,7 @@ export async function loadArchiveSource(db: Firestore, id: string): Promise<Arch
   const snap = await ref.get();
   if (!snap.exists) return null;
   const tournament = snap.data()!;
-  const { tracker, config } = await scoringContextFor(db, tournament);
+  const { tracker, config } = await scoringContextFor(db, id, tournament);
   const sub = (name: string) => all(ref.collection(name));
 
   const [teams, divisions, players, playersPrivate, matches, teamStats, playerStats, locks, fantasyTeams, fantasySnap] = await Promise.all([

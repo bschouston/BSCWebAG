@@ -15,10 +15,26 @@ import {
   type SportTrackerRegistryEntry,
 } from "../sport-containers";
 import { assertSnapshotWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse, type TournamentWriteCapability } from "../tournament-guard";
-import { trackerConfigWeights, type TrackerConfig, type TrackerStat } from "../tracker-config";
+import type { TrackerConfig, TrackerStat } from "../tracker-config";
 
 const registry = (db: Firestore) => db.collection("sportTrackers");
 export const trackerConfigRef = (db: Firestore, sport: string) => db.collection("trackerConfigs").doc(sport);
+export const tournamentTrackerSettingsRef = (db: Firestore, tournamentId: string) =>
+  db.collection("tournaments").doc(tournamentId).collection("settings").doc("tracker");
+
+export const MISSING_TOURNAMENT_SETTINGS_MESSAGE =
+  "This tournament has no saved tracker settings.";
+
+/** Snapshot written onto a tournament at create or convert. */
+export function tournamentTrackerSettingsDoc(config: TrackerConfig) {
+  return {
+    sport: config.sport,
+    stats: config.stats,
+    colors: config.colors,
+    layout: config.layout,
+    ...(config.setRules ? { setRules: config.setRules } : {}),
+  };
+}
 const entryOf = (d: DocumentSnapshot) => ({ ...d.data(), id: d.id }) as SportTrackerRegistryEntry;
 
 /** A response for expected refusals, or null for anything else. */
@@ -104,7 +120,7 @@ export async function createSportTracker(
   return entry;
 }
 
-async function readConfig(db: Firestore, entry: SportTrackerRegistryEntry, engine: ScoringEngine, persist = false): Promise<TrackerConfig> {
+async function readConfig(db: Firestore, entry: SportTrackerRegistryEntry, engine: ScoringEngine): Promise<TrackerConfig> {
   if (!entry.sport) throw new ScoringSetupError(`Tracker "${entry.id}" has no sport.`);
   const ref = trackerConfigRef(db, entry.sport);
   let snap: DocumentSnapshot;
@@ -115,19 +131,32 @@ async function readConfig(db: Firestore, entry: SportTrackerRegistryEntry, engin
     throw new ScoringSetupError("Tracker settings could not be loaded. Try again.", 503);
   }
   if (!snap.exists) throw new ScoringSetupError(`Tracker settings for "${entry.name || entry.sport}" are missing.`);
-  const { config, changed } = parseTrackerConfig(snap.data(), engine, tryGetContainerModule(entry.containerType));
-  if (changed && persist) {
-    await ref.set({ stats: config.stats, colors: config.colors, updatedAt: new Date().toISOString() }, { merge: true });
-  }
-  return config;
+  return parseTrackerConfig(snap.data(), engine, tryGetContainerModule(entry.containerType)).config;
 }
 
-/** Settings for a registered sport. Never creates them. */
-export async function loadTrackerConfig(db: Firestore, sport: string, opts: { persist?: boolean } = {}) {
+/** Settings for a registered sport. Never creates them and never rewrites them on read. */
+export async function loadTrackerConfig(db: Firestore, sport: string) {
   const tracker = await findRegisteredTrackerBySport(db, sport);
   if (!tracker) throw new ScoringSetupError("Unknown sport", 404);
   const engine = engineForTracker(tracker);
-  return { tracker, engine, config: await readConfig(db, tracker, engine, opts.persist) };
+  return { tracker, engine, config: await readConfig(db, tracker, engine) };
+}
+
+async function readTournamentSettings(
+  db: Firestore,
+  tournamentId: string,
+  tracker: SportTrackerRegistryEntry,
+  engine: ScoringEngine
+): Promise<TrackerConfig> {
+  let snap: DocumentSnapshot;
+  try {
+    snap = await tournamentTrackerSettingsRef(db, tournamentId).get();
+  } catch (err) {
+    console.error("Tournament tracker settings load failed", err);
+    throw new ScoringSetupError("Tracker settings could not be loaded. Try again.", 503);
+  }
+  if (!snap.exists) throw new ScoringSetupError(MISSING_TOURNAMENT_SETTINGS_MESSAGE);
+  return parseTrackerConfig(snap.data(), engine, tryGetContainerModule(tracker.containerType)).config;
 }
 
 export type ScoringContext = {
@@ -138,14 +167,18 @@ export type ScoringContext = {
   statsByKey: Map<string, TrackerStat>;
 };
 
-/** Everything needed to score a tournament, from its stored engine and registered tracker. */
-export async function scoringContextFor(db: Firestore, tournament: DocumentData | undefined): Promise<ScoringContext> {
+/** Everything needed to score a tournament, from its stored engine, tracker, and settings snapshot. */
+export async function scoringContextFor(
+  db: Firestore,
+  tournamentId: string,
+  tournament: DocumentData | undefined
+): Promise<ScoringContext> {
   const id = readStatTrackerId(tournament?.statTrackerId);
   if (!id) throw new ScoringSetupError(MISSING_STAT_TRACKER_MESSAGE);
   const engine = requireEngine(tournament?.engine);
   const tracker = await getRegisteredTracker(db, id);
   if (!tracker) throw new ScoringSetupError(`Tracker "${id}" is not registered.`);
-  const config = await readConfig(db, tracker, engine);
+  const config = await readTournamentSettings(db, tournamentId, tracker, engine);
   return { engine, tracker, sport: tracker.sport, config, statsByKey: new Map(config.stats.map((s) => [s.key, s])) };
 }
 
@@ -153,10 +186,10 @@ export async function loadScoringContext(db: Firestore, tournamentId: string, ca
   const snap = await db.collection("tournaments").doc(tournamentId).get();
   if (!snap.exists) throw new ScoringSetupError("Tournament not found", 404);
   if (capability) assertSnapshotWritable(snap, capability);
-  return scoringContextFor(db, snap.data());
+  return scoringContextFor(db, tournamentId, snap.data());
 }
 
-/** Fields copied onto a new tournament from its tracker. */
+/** Fields and settings snapshot copied onto a new tournament from its tracker. */
 export async function scoringFieldsForNewTournament(db: Firestore, statTrackerId: string) {
   await registerBuiltInTrackers(db);
   const tracker = await getRegisteredTracker(db, statTrackerId);
@@ -165,11 +198,11 @@ export async function scoringFieldsForNewTournament(db: Firestore, statTrackerId
   const config = await readConfig(db, tracker, engine);
   return {
     tracker,
+    config,
     fields: {
-    statTrackerId: tracker.id,
-    engine: engineRefOf(engine),
-    standingsConfig: engine.standings.defaultConfig(),
-    statPointWeights: trackerConfigWeights(config),
+      statTrackerId: tracker.id,
+      engine: engineRefOf(engine),
+      standingsConfig: engine.standings.defaultConfig(),
     },
   };
 }

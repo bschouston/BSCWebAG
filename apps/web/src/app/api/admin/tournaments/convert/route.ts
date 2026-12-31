@@ -3,7 +3,12 @@ import { Timestamp } from "firebase-admin/firestore";
 import { livePageTitle, registrationNavTitle } from "@bsc/shared";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/server-auth";
-import { scoringFieldsForNewTournament, tournamentErrorResponse } from "@bsc/shared/server";
+import {
+  scoringFieldsForNewTournament,
+  tournamentErrorResponse,
+  tournamentTrackerSettingsDoc,
+  tournamentTrackerSettingsRef,
+} from "@bsc/shared/server";
 import { registrationBelongsInTournament } from "@/lib/registration-status";
 import {
   buildTournamentPlayer,
@@ -131,6 +136,7 @@ export async function POST(req: NextRequest) {
       publicLiveEnabled: tournamentStatus === "ACTIVE",
       publicIframeEmbedHtml: null,
     });
+    t.set(tournamentTrackerSettingsRef(adminDb, tournamentRef.id), tournamentTrackerSettingsDoc(scoring.config));
 
     // Mark the source event as converted so it no longer shows up in the "Featured events"
     // conversion list, without changing its category enum.

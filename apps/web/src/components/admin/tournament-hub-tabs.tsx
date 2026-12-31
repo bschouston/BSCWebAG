@@ -13,6 +13,7 @@ const tabs = [
   { key: "standings", label: "Standings" },
   { key: "playoffs", label: "Playoffs" },
   { key: "stats", label: "Stats" },
+  { key: "settings", label: "Settings" },
 ] as const;
 
 export function TournamentHubTabs({ tournamentId }: { tournamentId: string }) {

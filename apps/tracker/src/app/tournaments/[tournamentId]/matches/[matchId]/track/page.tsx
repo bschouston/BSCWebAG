@@ -319,10 +319,10 @@ export default function TrackPage({
             const sportModule = tryGetContainerModule(String(tracker.containerType ?? ""));
 
             stopConfig = onSnapshot(
-              doc(db, "trackerConfigs", sport),
+              doc(db, "tournaments", tournamentId, "settings", "tracker"),
               (configSnap) => {
                 if (!configSnap.exists()) {
-                  return fail(`Tracker settings for "${tracker.name || sport}" are missing.`);
+                  return fail("This tournament has no saved tracker settings.");
                 }
                 let config: TrackerConfig;
                 try {

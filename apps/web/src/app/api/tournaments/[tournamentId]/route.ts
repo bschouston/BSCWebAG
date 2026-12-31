@@ -116,19 +116,10 @@ export async function PATCH(
   }
 
   if (body.statPointWeights !== undefined) {
-    const weights = body.statPointWeights;
-    if (
-      weights === null ||
-      typeof weights !== "object" ||
-      Array.isArray(weights) ||
-      Object.values(weights).some((v) => typeof v !== "number" || !Number.isFinite(v))
-    ) {
-      return NextResponse.json(
-        { error: "statPointWeights must be a map of statKey to number" },
-        { status: 400 }
-      );
-    }
-    updates.statPointWeights = weights;
+    return NextResponse.json(
+      { error: "Stat points are edited on this tournament’s settings page." },
+      { status: 400 }
+    );
   }
 
   if (body.publicTabs !== undefined) {

@@ -116,6 +116,8 @@ export async function seedTournament(id: string, status = "ACTIVE") {
   const batch = db.batch();
   batch.set(db.doc(`events/${eventId}`), { title: `Event ${id}`, tournamentId: id });
   batch.set(t, { name: `Cup ${id}`, status, statTrackerId: "volleyball.v1", engine: { id: "sets", version: 1 }, eventId, publicLiveEnabled: true, createdAt: Timestamp.fromMillis(1_700_000_000_000) });
+  const template = (await db.doc("trackerConfigs/volleyball").get()).data();
+  if (template) batch.set(t.collection("settings").doc("tracker"), template);
   batch.set(t.collection("divisions").doc("d1"), { name: "Open", color: "#1a3556" });
   batch.set(t.collection("divisions").doc("d2"), { name: "Spare", color: "#1a3556" });
   TEAMS.forEach((team, i) => {

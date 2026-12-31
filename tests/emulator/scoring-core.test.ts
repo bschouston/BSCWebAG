@@ -66,7 +66,12 @@ describe("required setup", () => {
   it("copies the engine onto new tournaments and refuses unknown trackers", async () => {
     const create = (statTrackerId: string) => call("web", "POST", "tournaments", { token: tokens.web, body: { name: "New", statTrackerId } });
     const made = await create("volleyball.v1");
-    expect((await db.doc(`tournaments/${made.body.id}`).get()).data()).toMatchObject({ engine: ENGINE, standingsConfig: { manualOrder: null } });
+    const created = (await db.doc(`tournaments/${made.body.id}`).get()).data()!;
+    expect(created).toMatchObject({ engine: ENGINE, standingsConfig: { manualOrder: null } });
+    expect(created.statPointWeights).toBeUndefined();
+    const copied = (await db.doc(`tournaments/${made.body.id}/settings/tracker`).get()).data();
+    expect(copied?.stats?.length).toBeGreaterThan(0);
+    expect(copied?.setRules).toBeTruthy();
     expect((await create("nope.v1")).status).toBe(400);
     await db.doc("sportTrackers/odd.v1").set({ sport: "odd", name: "Odd", containerType: "nope" });
     expect((await create("odd.v1")).status).toBe(409);
@@ -124,17 +129,61 @@ describe("required setup", () => {
 
   it("refuses missing settings and never recreates them", async () => {
     const t = await prepared("nosettings");
+    const snap = db.doc(`tournaments/${t.id}/settings/tracker`);
+    const saved = (await snap.get()).data()!;
+    await snap.delete();
+    try {
+      await refusesEverything(t, /no saved tracker settings/);
+      expect((await snap.get()).exists).toBe(false);
+    } finally {
+      await snap.set(saved);
+    }
+
     const cfg = db.doc("trackerConfigs/volleyball");
-    const saved = (await cfg.get()).data()!;
+    const template = (await cfg.get()).data()!;
     await cfg.delete();
     try {
-      await refusesEverything(t, /settings .* are missing/);
       expect((await call("tracker", "GET", "tracker-config/[sport]", { token: tokens.tracker, params: { sport: "volleyball" } })).status).toBe(409);
       expect((await call("web", "GET", "tracker-config/[sport]", { token: tokens.web, params: { sport: "volleyball" } })).status).toBe(409);
       await call("web", "GET", "sport-trackers", { token: tokens.web });
       expect((await cfg.get()).exists).toBe(false);
+      expect((await t.web("GET", "/stats")).status).toBe(200);
     } finally {
-      await cfg.set(saved);
+      await cfg.set(template);
+    }
+  });
+
+  it("keeps a tournament’s copied settings after the template changes", async () => {
+    const made = await call("web", "POST", "tournaments", { token: tokens.web, body: { name: "Snap", statTrackerId: "volleyball.v1" } });
+    const id = made.body.id as string;
+    const before = (await db.doc(`tournaments/${id}/settings/tracker`).get()).data()!;
+    const template = db.doc("trackerConfigs/volleyball");
+    const original = (await template.get()).data()!;
+    const nextStats = (original.stats as { key: string; points: number }[]).map((s) =>
+      s.key === "serve_ace" ? { ...s, points: 99 } : s
+    );
+    await template.set({ stats: nextStats }, { merge: true });
+    try {
+      const after = (await db.doc(`tournaments/${id}/settings/tracker`).get()).data()!;
+      expect(after.stats).toEqual(before.stats);
+      const settings = await call("web", "GET", "tournaments/[tournamentId]/settings", { token: tokens.web, params: { tournamentId: id } });
+      expect(settings.status).toBe(200);
+      expect(settings.body.config.stats.find((s: { key: string }) => s.key === "serve_ace").points).toBe(
+        before.stats.find((s: { key: string }) => s.key === "serve_ace").points
+      );
+      const edited = settings.body.config.stats.map((s: { key: string; points: number }) =>
+        s.key === "serve_ace" ? { ...s, points: 7 } : s
+      );
+      const saved = await call("web", "PUT", "tournaments/[tournamentId]/settings", {
+        token: tokens.web,
+        params: { tournamentId: id },
+        body: { stats: edited },
+      });
+      expect(saved.status).toBe(200);
+      expect((await template.get()).data()!.stats.find((s: { key: string }) => s.key === "serve_ace").points).toBe(99);
+      expect((await call("web", "GET", `tournaments/[tournamentId]/stats`, { token: tokens.web, params: { tournamentId: id } })).body.statPointWeights.serve_ace).toBe(7);
+    } finally {
+      await template.set(original);
     }
   });
 });
