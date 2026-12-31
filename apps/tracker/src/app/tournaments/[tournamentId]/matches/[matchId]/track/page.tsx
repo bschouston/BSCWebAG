@@ -12,7 +12,7 @@ import {
   query,
   where,
 } from "firebase/firestore";
-import { Check, Lock, LockOpen, Minus, Plus, Trash2, WifiOff } from "lucide-react";
+import { Check, Lock, LockOpen, Minus, Plus, Trash2, Undo2, WifiOff } from "lucide-react";
 import {
   findEngine,
   getActiveUnlock,
@@ -37,6 +37,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
@@ -46,6 +47,7 @@ import { db } from "@/lib/firebase/client";
 import { profileCanManageTrackerSports, useAuth } from "@/lib/auth-context";
 import { useCaptureQueue } from "@/lib/use-capture-queue";
 import { useLockSession } from "@/lib/use-lock-session";
+import { lastPlayInSet } from "@/lib/play-history";
 type TeamKey = "A" | "B";
 
 type MatchDoc = {
@@ -169,6 +171,14 @@ export default function TrackPage({
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    destructive?: boolean;
+    hideCancel?: boolean;
+    onConfirm?: () => void | Promise<void>;
+  } | null>(null);
 
   const adminAutoUnlockDoneRef = useRef(false);
 
@@ -518,7 +528,7 @@ export default function TrackPage({
     });
   };
 
-  const deletePlay = async (playId: string) => {
+  const enqueueDelete = (playId: string) => {
     setError(null);
     enqueue("delete", `/api/tournaments/${tournamentId}/matches/${matchId}/plays/delete-last`, {
       teamKey,
@@ -527,24 +537,24 @@ export default function TrackPage({
     });
   };
 
-  const lifecycle = async (action: "start" | "end_set" | "complete") => {
-    if (action !== "start") {
-      setBusy(true);
-      try {
-        await waitForIdle();
-      } finally {
-        setBusy(false);
-      }
-    }
-    if (action === "end_set" && !window.confirm("End the current set?")) return;
-    if (action === "complete") {
-      if (!live) return;
-      if (live.completeBlock) {
-        window.alert(live.completeBlock);
-        return;
-      }
-      if (!window.confirm("End the match? This finalizes standings.")) return;
-    }
+  const requestDeletePlay = (playId: string) => {
+    const play = plays.find((row) => row.id === playId);
+    setConfirmDialog({
+      title: play ? `Delete play #${play.seq}?` : "Delete this play?",
+      description: "This removes the play and reverses its score and stats.",
+      confirmLabel: "Delete play",
+      destructive: true,
+      onConfirm: () => enqueueDelete(playId),
+    });
+  };
+
+  const undoLastTap = () => {
+    const last = lastPlayInSet(plays, activeSet);
+    if (!canRecord || !last) return;
+    enqueueDelete(last.id);
+  };
+
+  const runLifecycle = async (action: "start" | "end_set" | "complete") => {
     setBusy(true);
     setError(null);
     try {
@@ -557,16 +567,60 @@ export default function TrackPage({
     }
   };
 
-  const finishAndSubmit = async () => {
-    if (!window.confirm("Finish tracking and submit stats for this team?")) return;
+  const lifecycle = async (action: "start" | "end_set" | "complete") => {
+    if (action === "start") {
+      await runLifecycle("start");
+      return;
+    }
     setBusy(true);
     try {
       await waitForIdle();
-      await releaseTeamLock();
-    } catch {
-      // lock may already be gone; still leave
+    } finally {
+      setBusy(false);
     }
-    window.location.assign("/");
+    if (action === "end_set") {
+      setConfirmDialog({
+        title: "End the current set?",
+        description: "This finalizes the set score and opens the next set.",
+        confirmLabel: "End set",
+        onConfirm: () => runLifecycle("end_set"),
+      });
+      return;
+    }
+    if (!live) return;
+    if (live.completeBlock) {
+      setConfirmDialog({
+        title: "Match cannot end yet",
+        description: live.completeBlock,
+        confirmLabel: "OK",
+        hideCancel: true,
+      });
+      return;
+    }
+    setConfirmDialog({
+      title: "End the match?",
+      description: "This finalizes standings.",
+      confirmLabel: "End match",
+      onConfirm: () => runLifecycle("complete"),
+    });
+  };
+
+  const finishAndSubmit = async () => {
+    setConfirmDialog({
+      title: "Finish and submit?",
+      description: "This submits stats for this team and leaves the capture screen.",
+      confirmLabel: "Finish & submit",
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await waitForIdle();
+          await releaseTeamLock();
+        } catch {
+          // lock may already be gone; still leave
+        }
+        window.location.assign("/");
+      },
+    });
   };
 
   const finishEditing = async () => {
@@ -698,7 +752,9 @@ export default function TrackPage({
     playerNames,
     playerNumbers,
     statByKey,
-    onDeletePlay: deletePlay,
+    onDeletePlay: requestDeletePlay,
+    onUndoLast: undoLastTap,
+    canUndoLast: canRecord && !!lastPlayInSet(plays, activeSet),
   };
 
   const topBarProps = {
@@ -758,6 +814,35 @@ export default function TrackPage({
         >
           {unlockBusy ? "Checking…" : "Unlock"}
         </Button>
+      </DialogContent>
+    </Dialog>
+  );
+
+  const confirmActionDialog = (
+    <Dialog open={!!confirmDialog} onOpenChange={(open) => !open && setConfirmDialog(null)}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{confirmDialog?.title}</DialogTitle>
+          <DialogDescription>{confirmDialog?.description}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          {!confirmDialog?.hideCancel && (
+            <Button variant="outline" onClick={() => setConfirmDialog(null)}>
+              Cancel
+            </Button>
+          )}
+          <Button
+            variant={confirmDialog?.destructive ? "destructive" : "default"}
+            className="font-bold"
+            onClick={() => {
+              const action = confirmDialog?.onConfirm;
+              setConfirmDialog(null);
+              void action?.();
+            }}
+          >
+            {confirmDialog?.confirmLabel ?? "OK"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -832,6 +917,7 @@ export default function TrackPage({
       </div>
 
       {!viewOnly && unlockDialog}
+      {confirmActionDialog}
     </main>
   );
 }
@@ -1456,6 +1542,8 @@ function TrackRecentPlaysPanel({
   playerNumbers,
   statByKey,
   onDeletePlay,
+  onUndoLast,
+  canUndoLast,
   compact,
 }: {
   activeSet: number;
@@ -1466,7 +1554,9 @@ function TrackRecentPlaysPanel({
   playerNames: Record<string, string>;
   playerNumbers: Record<string, number>;
   statByKey: Map<string, TrackerStat>;
-  onDeletePlay: (playId: string) => Promise<void>;
+  onDeletePlay: (playId: string) => void;
+  onUndoLast: () => void;
+  canUndoLast: boolean;
   compact?: boolean;
 }) {
   return (
@@ -1480,6 +1570,19 @@ function TrackRecentPlaysPanel({
         <h2 className={cn("font-extrabold tracking-tight", compact ? "text-xs" : "text-base")}>
           Recent — Set {activeSet}
         </h2>
+        {canRecord ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={onUndoLast}
+            disabled={busy || !canUndoLast}
+            className="shrink-0"
+          >
+            <Undo2 className={compact ? "h-3 w-3" : "h-3.5 w-3.5"} />
+            Undo last
+          </Button>
+        ) : null}
       </div>
       {viewedPlays.length === 0 ? (
         <p className={cn("text-muted-foreground", compact ? "text-[11px]" : "text-sm")}>
