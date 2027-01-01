@@ -18,6 +18,7 @@ type LockSessionOptions = {
   tournamentId: string;
   matchId: string;
   teamKey: string;
+  bothTeams?: boolean;
 };
 
 class LockRequestError extends Error {
@@ -35,7 +36,9 @@ export function useLockSession({
   tournamentId,
   matchId,
   teamKey,
+  bothTeams = false,
 }: LockSessionOptions) {
+  const lockKeys = bothTeams ? (["A", "B"] as const) : ([teamKey] as const);
   const [lockState, setLockState] = useState<LockSessionState>(skip ? "held" : "acquiring");
   const [lockError, setLockError] = useState<string | null>(null);
   const lockStateRef = useRef(lockState);
@@ -79,9 +82,18 @@ export function useLockSession({
     []
   );
 
-  const payload = useCallback(
-    () => ({ tournamentId, matchId, teamKey }),
-    [tournamentId, matchId, teamKey]
+  const payloads = useCallback(
+    () => lockKeys.map((key) => ({ tournamentId, matchId, teamKey: key })),
+    [tournamentId, matchId, bothTeams, teamKey]
+  );
+
+  const postLocks = useCallback(
+    async (path: string, extra: Record<string, unknown> = {}, keepalive = false) => {
+      for (const body of payloads()) {
+        await postLock(path, { ...body, ...extra }, keepalive);
+      }
+    },
+    [payloads, postLock]
   );
 
   const markHeld = useCallback(() => {
@@ -113,18 +125,18 @@ export function useLockSession({
 
   const acquireLock = useCallback(async () => {
     try {
-      await postLock("/api/locks/acquire", payload());
+      await postLocks("/api/locks/acquire");
       markHeld();
       return true;
     } catch (err) {
       handleLockFailure(err, false);
       return false;
     }
-  }, [handleLockFailure, markHeld, payload, postLock]);
+  }, [handleLockFailure, markHeld, postLocks]);
 
   const heartbeatLock = useCallback(async () => {
     try {
-      await postLock("/api/locks/heartbeat", payload());
+      await postLocks("/api/locks/heartbeat");
       markHeld();
       return true;
     } catch (err) {
@@ -132,24 +144,24 @@ export function useLockSession({
       if (next === "reacquire") return acquireLock();
       return false;
     }
-  }, [acquireLock, handleLockFailure, markHeld, payload, postLock]);
+  }, [acquireLock, handleLockFailure, markHeld, postLocks]);
 
   const graceLock = useCallback(() => {
     if (skip || intentionalLeaveRef.current || !heldOnceRef.current) return;
-    void postLock("/api/locks/release", { ...payload(), grace: true }, true).catch(() => {
+    void postLocks("/api/locks/release", { grace: true }, true).catch(() => {
       // Hide grace is best-effort; the 5-minute lease still expires on its own.
     });
-  }, [payload, postLock, skip]);
+  }, [postLocks, skip]);
 
   const releaseTeamLock = useCallback(async () => {
     if (skip) return;
     intentionalLeaveRef.current = true;
     try {
-      await postLock("/api/locks/release", payload());
+      await postLocks("/api/locks/release");
     } catch {
       // lock may already be gone
     }
-  }, [payload, postLock, skip]);
+  }, [postLocks, skip]);
 
   const recheckLock = useCallback(async () => {
     if (skip) return true;
@@ -206,7 +218,7 @@ export function useLockSession({
     };
     const onPageHide = () => {
       if (intentionalLeaveRef.current) {
-        void postLock("/api/locks/release", payload(), true).catch(() => undefined);
+        void postLocks("/api/locks/release", {}, true).catch(() => undefined);
         return;
       }
       graceLock();
@@ -231,7 +243,7 @@ export function useLockSession({
       graceLock();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, user, tournamentId, matchId, teamKey, skip]);
+  }, [loading, user, tournamentId, matchId, teamKey, skip, bothTeams]);
 
   const lockReady =
     skip || lockState === "held" || (lockState === "reconnecting" && heldOnceRef.current);

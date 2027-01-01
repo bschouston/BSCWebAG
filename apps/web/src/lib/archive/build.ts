@@ -260,7 +260,7 @@ function resolveBracket(src: ArchiveSource, matches: Map<string, ArchiveMatch>) 
   };
 }
 
-const STATUS_LABELS: Record<string, string> = { COMPLETED: "Final", IN_PROGRESS: "Unfinished", UPCOMING: "Not played" };
+const STATUS_LABELS: Record<string, string> = { COMPLETED: "Final", IN_PROGRESS: "Unfinished", UPCOMING: "Not played", CANCELLED: "Cancelled" };
 
 function buildMatches(src: ArchiveSource): ArchiveMatch[] {
   const teamName = new Map(src.teams.map((t) => [t.id, String(t.name ?? t.id)]));
@@ -279,7 +279,7 @@ function buildMatches(src: ArchiveSource): ArchiveMatch[] {
       scheduledAt: iso(m.scheduledAt),
       location: typeof m.courtNumber === "number" ? `${engine.labels.location} ${m.courtNumber}` : null,
       status: STATUS_LABELS[status] ?? status,
-      completed: status === "COMPLETED",
+      completed: status === "COMPLETED" || status === "CANCELLED",
       teamAId: a,
       teamBId: b,
       teamAName: (a && teamName.get(a)) || "TBD",

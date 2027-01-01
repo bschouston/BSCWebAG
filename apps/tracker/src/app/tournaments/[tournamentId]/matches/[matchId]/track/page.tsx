@@ -53,7 +53,7 @@ type TeamKey = "A" | "B";
 type MatchDoc = {
   teamAId: string;
   teamBId: string;
-  status: "UPCOMING" | "IN_PROGRESS" | "COMPLETED";
+  status: "UPCOMING" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
   scoreA?: number;
   scoreB?: number;
   currentSet?: number;
@@ -136,7 +136,11 @@ export default function TrackPage({
   const { tournamentId, matchId } = use(params);
   const { user, profile, loading, signOut } = useAuth();
   const search = useSearchParams();
-  const teamKey = (search.get("team") ?? "A") as TeamKey;
+  const bothTeams = search.get("team") === "BOTH";
+  const [recordingSide, setRecordingSide] = useState<TeamKey>(
+    search.get("team") === "B" ? "B" : "A"
+  );
+  const teamKey = bothTeams ? recordingSide : ((search.get("team") ?? "A") as TeamKey);
   const viewOnly = search.get("view") === "1";
   const editMode = search.get("edit") === "1" && !viewOnly;
   const isPlatformAdmin =
@@ -210,6 +214,7 @@ export default function TrackPage({
     tournamentId,
     matchId,
     teamKey,
+    bothTeams,
   });
 
   // Online/offline indicator.
@@ -457,7 +462,9 @@ export default function TrackPage({
     ((!viewedSetLocked && status === "IN_PROGRESS" && activeSet === currentSet) || viewedSetUnlocked);
 
   const queueEnabled =
-    !viewOnly && !!user && (status !== "COMPLETED" || viewedSetUnlocked || editMode);
+    !viewOnly &&
+    !!user &&
+    ((status !== "COMPLETED" && status !== "CANCELLED") || viewedSetUnlocked || editMode);
   const {
     pendingCount: pendingTaps,
     enqueue,
@@ -882,6 +889,23 @@ export default function TrackPage({
       {viewOnly && (
         <div className="shrink-0 bg-muted text-muted-foreground text-xs font-semibold text-center py-1.5">
           Viewing completed match — read only
+        </div>
+      )}
+      {bothTeams && !viewOnly && (
+        <div className="shrink-0 flex gap-2 px-3 py-2">
+          {(["A", "B"] as const).map((side) => (
+            <Button
+              key={side}
+              type="button"
+              size="sm"
+              variant={recordingSide === side ? "default" : "outline"}
+              onClick={() => {
+                void waitForIdle().then(() => setRecordingSide(side));
+              }}
+            >
+              {side === "A" ? teamAName : teamBName}
+            </Button>
+          ))}
         </div>
       )}
       {editMode && (

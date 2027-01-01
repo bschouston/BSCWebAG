@@ -48,7 +48,7 @@ export const PlayerSchema = z.object({
 });
 export type Player = z.infer<typeof PlayerSchema>;
 
-export const MatchStatusSchema = z.enum(["UPCOMING", "IN_PROGRESS", "COMPLETED"]);
+export const MatchStatusSchema = z.enum(["UPCOMING", "IN_PROGRESS", "COMPLETED", "CANCELLED"]);
 export type MatchStatus = z.infer<typeof MatchStatusSchema>;
 
 export const SetScoreSchema = z.object({
@@ -89,6 +89,9 @@ export const MatchSchema = z.object({
   startedAt: z.string().nullable().optional(),
   completedAt: z.string().nullable().optional(),
   winnerTeamId: z.string().nullable().optional(),
+  outcome: z.enum(["FORFEIT", "RETIREMENT", "CANCELLED"]).nullable().optional(),
+  outcomeTeamId: z.string().nullable().optional(),
+  outcomeReason: z.string().nullable().optional(),
   lastPlayAt: z.string().nullable().optional(),
   /** Optional fields set by the round-robin schedule generator. */
   divisionId: z.string().nullable().optional(),

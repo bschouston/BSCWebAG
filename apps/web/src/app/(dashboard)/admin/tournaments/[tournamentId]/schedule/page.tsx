@@ -17,7 +17,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getMatchDeleteBlockers, getMatchResetBlockers, getMatchEditBlockers, formatSetScores, isSavedPlayoffBracket } from "@bsc/shared";
+import { getMatchDeleteBlockers, getMatchResetBlockers, getMatchEditBlockers, formatSetScores, isSavedPlayoffBracket, matchOutcomeLabel } from "@bsc/shared";
 import { RecentlyRemovedMatches } from "@/components/admin/recently-removed-matches";
 import { ColorBadge } from "@/components/ui/color-badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -54,6 +54,9 @@ type MatchRow = {
   slotIndex?: number;
   phase?: string;
   trackingTeamId?: string | null;
+  winnerTeamId?: string | null;
+  outcome?: string | null;
+  outcomeReason?: string | null;
 };
 
 const NO_TRACKING_TEAM = "__none__";
@@ -186,6 +189,14 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
   const [editCourtNumber, setEditCourtNumber] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [outcomeMatch, setOutcomeMatch] = useState<MatchRow | null>(null);
+  const [outcomeAction, setOutcomeAction] = useState<"forfeit" | "retirement" | "cancel" | "result" | null>(null);
+  const [outcomeTeamId, setOutcomeTeamId] = useState("");
+  const [outcomeReason, setOutcomeReason] = useState("");
+  const [resultScores, setResultScores] = useState("");
+  const [outcomeWarning, setOutcomeWarning] = useState<string | null>(null);
+  const [outcomeError, setOutcomeError] = useState<string | null>(null);
+  const [savingOutcome, setSavingOutcome] = useState(false);
 
   const [config, setConfig] = useState<ScheduleConfigForm>({
     ...DEFAULT_CONFIG,
@@ -714,6 +725,65 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
       setEditError(err instanceof Error ? err.message : "Failed to update match");
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const openOutcome = (match: MatchRow, action: "forfeit" | "retirement" | "cancel" | "result") => {
+    setOutcomeMatch(match);
+    setOutcomeAction(action);
+    setOutcomeTeamId(match.teamAId);
+    setOutcomeReason("");
+    setResultScores(formatSetScores(match.setScores).replace(/–/g, "-"));
+    setOutcomeWarning(null);
+    setOutcomeError(null);
+  };
+
+  const parseResultScores = (value: string) =>
+    value
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => {
+        const [a, b] = part.split(/[-:]/).map((n) => Number(n.trim()));
+        return { a, b };
+      });
+
+  const saveOutcome = async (confirmPlayoffWarning = false) => {
+    if (!outcomeMatch || !outcomeAction) return;
+    setSavingOutcome(true);
+    setOutcomeError(null);
+    try {
+      const headers = await authHeaders();
+      const path =
+        outcomeAction === "result"
+          ? `/api/tournaments/${tournamentId}/matches/${outcomeMatch.id}/result`
+          : `/api/tournaments/${tournamentId}/matches/${outcomeMatch.id}/outcome`;
+      const body =
+        outcomeAction === "result"
+          ? { setScores: parseResultScores(resultScores), confirmPlayoffWarning }
+          : {
+              action: outcomeAction,
+              teamId: outcomeAction === "cancel" ? undefined : outcomeTeamId,
+              reason: outcomeReason,
+              confirmPlayoffWarning,
+            };
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data?.needsConfirm) {
+        setOutcomeWarning(String(data.warning ?? data.error ?? "This change may affect later playoff matches."));
+        return;
+      }
+      if (!res.ok) throw new Error(data?.error ?? "Failed to save match outcome");
+      setOutcomeMatch(null);
+      setOutcomeAction(null);
+    } catch (err) {
+      setOutcomeError(err instanceof Error ? err.message : "Failed to save match outcome");
+    } finally {
+      setSavingOutcome(false);
     }
   };
 
@@ -1353,7 +1423,13 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
                           MatchID: <span className="font-mono">{m.id}</span>
                         </span>
                         <span>Status: {m.status}</span>
-                        {m.status !== "UPCOMING" && (
+                        {matchOutcomeLabel(m) ? (
+                          <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">
+                            {matchOutcomeLabel(m)}
+                            {m.outcomeReason ? ` — ${m.outcomeReason}` : ""}
+                          </span>
+                        ) : null}
+                        {m.status !== "UPCOMING" && m.status !== "CANCELLED" && (
                           <span className="ml-2 tabular-nums">
                             Sets {m.scoreA ?? 0}–{m.scoreB ?? 0}
                             {formatSetScores(m.setScores) ? (
@@ -1427,6 +1503,24 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
                       ) : null}
                     </div>
                     <div className="flex items-center gap-2">
+                      {m.status !== "COMPLETED" && m.status !== "CANCELLED" ? (
+                        <>
+                          <Button variant="outline" size="sm" onClick={() => openOutcome(m, "forfeit")}>
+                            Forfeit
+                          </Button>
+                          <Button variant="outline" size="sm" onClick={() => openOutcome(m, "retirement")}>
+                            Retire
+                          </Button>
+                          <Button variant="outline" size="sm" onClick={() => openOutcome(m, "cancel")}>
+                            Cancel
+                          </Button>
+                        </>
+                      ) : null}
+                      {m.status === "COMPLETED" ? (
+                        <Button variant="outline" size="sm" onClick={() => openOutcome(m, "result")}>
+                          Result
+                        </Button>
+                      ) : null}
                       <Button
                         variant="outline"
                         size="sm"
@@ -1479,6 +1573,78 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
       </Card>
 
       <RecentlyRemovedMatches tournamentId={tournamentId} refreshKey={recoveryKey} onRestored={load} />
+
+      <Dialog
+        open={outcomeMatch != null && outcomeAction != null}
+        onOpenChange={(open) => {
+          if (!open && !savingOutcome) {
+            setOutcomeMatch(null);
+            setOutcomeAction(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {outcomeAction === "result"
+                ? "Edit result"
+                : outcomeAction === "cancel"
+                  ? "Cancel match"
+                  : outcomeAction === "retirement"
+                    ? "Record retirement"
+                    : "Record forfeit"}
+            </DialogTitle>
+            <DialogDescription>
+              {outcomeAction === "result"
+                ? "Enter set scores as 25-20, 23-25, 15-12. A winner change that affects later playoff matches will warn first."
+                : outcomeAction === "cancel"
+                  ? "Cancelled matches stay out of standings and have no winner."
+                  : "Website admins record this outcome. Played sets are kept, then the remaining sets are awarded to the other team."}
+            </DialogDescription>
+          </DialogHeader>
+          {outcomeAction === "result" ? (
+            <Input
+              value={resultScores}
+              onChange={(e) => setResultScores(e.target.value)}
+              placeholder="25-20, 25-18"
+            />
+          ) : (
+            <div className="space-y-3">
+              {outcomeAction !== "cancel" && outcomeMatch ? (
+                <Select value={outcomeTeamId} onValueChange={setOutcomeTeamId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Team" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={outcomeMatch.teamAId}>{teamName(outcomeMatch.teamAId)}</SelectItem>
+                    <SelectItem value={outcomeMatch.teamBId}>{teamName(outcomeMatch.teamBId)}</SelectItem>
+                  </SelectContent>
+                </Select>
+              ) : null}
+              <Input
+                value={outcomeReason}
+                onChange={(e) => setOutcomeReason(e.target.value)}
+                placeholder="Reason"
+              />
+            </div>
+          )}
+          {outcomeWarning ? (
+            <p className="text-sm text-amber-800 dark:text-amber-200">{outcomeWarning}</p>
+          ) : null}
+          {outcomeError ? <p className="text-sm text-destructive">{outcomeError}</p> : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setOutcomeMatch(null); setOutcomeAction(null); }}>
+              Close
+            </Button>
+            <Button
+              onClick={() => void saveOutcome(!!outcomeWarning)}
+              disabled={savingOutcome}
+            >
+              {savingOutcome ? "Saving…" : outcomeWarning ? "Save anyway" : "Save"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmTypeDeleteDialog
         open={pendingDeleteMatch != null}

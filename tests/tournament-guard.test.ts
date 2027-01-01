@@ -58,6 +58,7 @@ describe("guard coverage", () => {
       "apps/web/src/app/api/tournaments/route.ts",
       "apps/web/src/app/api/admin/tournaments/convert/route.ts",
       "apps/web/src/lib/tournament-delete-context.ts",
+      "apps/web/src/lib/admin-match-outcome.ts",
       "apps/tracker/src/lib/tracker-audit.ts",
       "apps/web/src/app/(dashboard)/admin/tournaments/[tournamentId]/layout.tsx",
       "apps/web/src/lib/archive/source.ts",

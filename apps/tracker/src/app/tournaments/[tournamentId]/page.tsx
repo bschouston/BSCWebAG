@@ -28,7 +28,7 @@ type MatchRow = {
   id: string;
   teamAId: string;
   teamBId: string;
-  status: "UPCOMING" | "IN_PROGRESS" | "COMPLETED";
+  status: "UPCOMING" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
   scoreA?: number;
   scoreB?: number;
   currentSet?: number;
@@ -39,7 +39,7 @@ type MatchRow = {
   bracketMatchId?: string;
 };
 
-const STATUS_FILTERS = ["UPCOMING", "IN_PROGRESS", "COMPLETED"] as const;
+const STATUS_FILTERS = ["UPCOMING", "IN_PROGRESS", "COMPLETED", "CANCELLED"] as const;
 const PHASE_FILTERS = [
   { id: "all", label: "All" },
   { id: "rr", label: "Round Robin" },
@@ -407,7 +407,7 @@ export default function TournamentPage({
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        {m.status !== "UPCOMING" && (
+                        {m.status !== "UPCOMING" && m.status !== "CANCELLED" && (
                           <div className="text-right">
                             <div className="text-lg font-extrabold tabular-nums">
                               {m.scoreA ?? 0}–{m.scoreB ?? 0}

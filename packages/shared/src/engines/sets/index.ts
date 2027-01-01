@@ -74,7 +74,7 @@ const emptyTotals = (): TeamTotals => ({ wins: 0, losses: 0, setsWon: 0, setsLos
 function matchTotals(m: EngineMatch): Record<string, TeamTotals> {
   const a = m.teamAId;
   const b = m.teamBId;
-  if (!a || !b || !m.status || m.status === "UPCOMING") return {};
+  if (!a || !b || !m.status || m.status === "UPCOMING" || m.status === "CANCELLED") return {};
   const sets = periods(m);
   // Results recorded without set scores still count their sets.
   const wins = sets.length || m.status !== "COMPLETED" ? setWins(m) : { a: num(m.scoreA), b: num(m.scoreB) };
@@ -237,7 +237,7 @@ export const setsEngine: ScoringEngine = {
   emptyMatch: () => ({ scoreA: 0, scoreB: 0, currentSet: 1, setScores: [{ a: 0, b: 0 }] }),
   periods,
   currentPeriod,
-  isPeriodClosed: (m, period) => m.status === "COMPLETED" || period !== currentPeriod(m),
+  isPeriodClosed: (m, period) => m.status === "COMPLETED" || m.status === "CANCELLED" || period !== currentPeriod(m),
   isLivePeriod: (m, period) => m.status === "IN_PROGRESS" && period === currentPeriod(m) && !decidingSetAwarded(m),
 
   pointForPlay: derivePointToFromConfig,
@@ -278,6 +278,7 @@ export const setsEngine: ScoringEngine = {
     const rules = rulesOf(config, m);
     if (action === "start") {
       if (m.status === "COMPLETED") return fail(409, "Match is already completed");
+      if (m.status === "CANCELLED") return fail(409, "Match is cancelled");
       if (m.status === "IN_PROGRESS") return { ok: true, updates: null, next: m, result: { status: "IN_PROGRESS" } };
       const sets = periods(m);
       return done(

@@ -36,11 +36,13 @@ export default function MatchPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isCompleted = match?.status === "COMPLETED";
+  const isCancelled = match?.status === "CANCELLED";
+  const isCompleted = match?.status === "COMPLETED" || isCancelled;
   const canEditCompleted =
-    profile?.role === "ADMIN" ||
-    profile?.role === "SUPER_ADMIN" ||
-    profileCanManageTrackerSports(profile);
+    match?.status === "COMPLETED" &&
+    (profile?.role === "ADMIN" ||
+      profile?.role === "SUPER_ADMIN" ||
+      profileCanManageTrackerSports(profile));
   const setScoresLabel = formatSetScores(match?.setScores);
 
   const teamName = useCallback(
@@ -143,8 +145,8 @@ export default function MatchPage({
     );
   };
 
-  const start = async () => {
-    if (!user || !teamKey) return;
+  const start = async (both = false) => {
+    if (!user || (!both && !teamKey)) return;
     if (isCompleted) {
       openCompleted("view");
       return;
@@ -153,10 +155,12 @@ export default function MatchPage({
     setError(null);
     try {
       const token = await user.getIdToken();
+      const keys = both ? (["A", "B"] as const) : ([teamKey!] as const);
+      for (const key of keys) {
       const res = await fetch("/api/locks/acquire", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ tournamentId, matchId, teamKey }),
+        body: JSON.stringify({ tournamentId, matchId, teamKey: key }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -164,10 +168,10 @@ export default function MatchPage({
         if (data?.lock) {
           applyLocks([
             ...(Object.values(locks).filter(Boolean) as TeamLock[]).filter(
-              (l) => l.teamKey !== teamKey
+              (l) => l.teamKey !== key
             ),
             {
-              teamKey,
+              teamKey: key,
               ownerUid: String(data.lock.ownerUid ?? ""),
               ownerName: holder || "Unknown tracker",
             },
@@ -175,12 +179,13 @@ export default function MatchPage({
         }
         throw new Error(
           holder
-            ? `${teamName(teamKey)} is being tracked by ${holder}`
+            ? `${teamName(key)} is being tracked by ${holder}`
             : data?.error ?? "Unable to acquire lock"
         );
       }
+      }
       window.location.assign(
-        `/tournaments/${tournamentId}/matches/${matchId}/track?team=${teamKey}`
+        `/tournaments/${tournamentId}/matches/${matchId}/track?team=${both ? "BOTH" : teamKey}`
       );
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -202,16 +207,18 @@ export default function MatchPage({
         </Link>
 
         <h1 className="text-3xl font-extrabold tracking-tight mt-3">
-          {isCompleted ? "Completed match" : "Start tracking"}
+          {isCancelled ? "Cancelled match" : isCompleted ? "Completed match" : "Start tracking"}
         </h1>
         <p className="text-muted-foreground mt-1 mb-2">
-          {isCompleted
+          {isCancelled
+            ? "This match was cancelled and has no winner."
+            : isCompleted
             ? canEditCompleted
               ? "Choose a team to view stats, or Edit to correct plays and points."
               : "Choose a team to see its play log and set scores. No lock required."
             : "Choose which team you are tracking. The team stays locked until you finish and submit its stats."}
         </p>
-        {match && match.status !== "UPCOMING" ? (
+        {match && match.status !== "UPCOMING" && match.status !== "CANCELLED" ? (
           <p className="text-sm tabular-nums text-muted-foreground mb-6">
             Sets {match.scoreA ?? 0}–{match.scoreB ?? 0}
             {setScoresLabel ? (
@@ -285,17 +292,32 @@ export default function MatchPage({
             ) : null}
           </div>
         ) : (
-          <Button
-            className="w-full h-12 text-base font-bold"
-            onClick={start}
-            disabled={
-              !teamKey ||
-              busy ||
-              (!!teamKey && !!locks[teamKey] && locks[teamKey]!.ownerUid !== myUid)
-            }
-          >
-            {busy ? "Starting…" : "Start tracking"}
-          </Button>
+          <div className="flex flex-col gap-2">
+            <Button
+              className="w-full h-12 text-base font-bold"
+              onClick={() => void start(false)}
+              disabled={
+                !teamKey ||
+                busy ||
+                (!!teamKey && !!locks[teamKey] && locks[teamKey]!.ownerUid !== myUid)
+              }
+            >
+              {busy ? "Starting…" : "Start tracking"}
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full h-12 text-base font-bold"
+              onClick={() => void start(true)}
+              disabled={
+                busy ||
+                (["A", "B"] as const).some(
+                  (key) => !!locks[key] && locks[key]!.ownerUid !== myUid
+                )
+              }
+            >
+              Track both teams on this tablet
+            </Button>
+          </div>
         )}
       </main>
     </TrackerShell>

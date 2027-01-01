@@ -35,8 +35,8 @@ export function addTeamTotals(into: TeamTotals, add: TeamTotals): TeamTotals {
 }
 
 /** Standings count pool play only, including cross-division games. */
-export function countsTowardStandings(match: Pick<EngineMatch, "phase">): boolean {
-  return match.phase !== "PLAYOFF";
+export function countsTowardStandings(match: Pick<EngineMatch, "phase" | "status">): boolean {
+  return match.phase !== "PLAYOFF" && match.status !== "CANCELLED";
 }
 
 export function formatStandingsValue(column: Pick<StandingsColumn, "signed">, value: number): string {

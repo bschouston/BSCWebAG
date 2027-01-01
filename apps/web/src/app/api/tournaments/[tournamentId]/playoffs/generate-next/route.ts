@@ -234,6 +234,7 @@ export async function POST(
     if (
       data.status === "IN_PROGRESS" ||
       data.status === "COMPLETED" ||
+      data.status === "CANCELLED" ||
       (typeof data.playSeq === "number" && data.playSeq > 0) ||
       data.startedAt
     ) {

@@ -18,7 +18,7 @@ export type ScheduleMatch = {
   id: string;
   teamAId: string;
   teamBId: string;
-  status: "UPCOMING" | "IN_PROGRESS" | "COMPLETED";
+  status: "UPCOMING" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
   scoreA?: number;
   scoreB?: number;
   currentSet?: number;
@@ -263,6 +263,7 @@ const STATUS_FILTER_OPTIONS: { value: ScheduleMatch["status"]; label: string }[]
   { value: "UPCOMING", label: "Upcoming" },
   { value: "IN_PROGRESS", label: "In Progress" },
   { value: "COMPLETED", label: "Completed" },
+  { value: "CANCELLED", label: "Cancelled" },
 ];
 
 function filterChipClass(selected: boolean) {
@@ -609,6 +610,7 @@ function FightCard({
 }) {
   const isCross = match.pairingType === "CROSS";
   const isCompleted = match.status === "COMPLETED";
+  const isCancelled = match.status === "CANCELLED";
   const isLive = match.status === "IN_PROGRESS";
   const winnerId = match.winnerTeamId ?? null;
   const aWins = isCompleted && winnerId === match.teamAId;
@@ -636,7 +638,7 @@ function FightCard({
   const metaParts = [
     match.courtNumber != null ? `Court ${match.courtNumber}` : null,
     timeLabel,
-    isCompleted ? "Completed" : null,
+    isCompleted ? "Completed" : isCancelled ? "Cancelled" : null,
   ].filter(Boolean);
   const currentSetNumber = match.currentSet ?? 1;
   const visibleRecentPlays = isLive

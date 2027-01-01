@@ -23,4 +23,5 @@ export * from "./fantasy";
 export * from "./practice";
 export * from "./settings-snapshot";
 export * from "./lock-lease";
+export * from "./match-outcome";
 
