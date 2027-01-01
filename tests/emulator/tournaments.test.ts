@@ -76,6 +76,7 @@ describe.skipIf(!!process.env.BSC_SOURCE_ROOT)("archived tournaments", () => {
     [/lifecycle/, { action: "reopen" }],
     [/outcome/, { action: "cancel", reason: "weather delay" }],
     [/\/result/, { setScores: [{ a: 25, b: 20 }, { a: 25, b: 18 }] }],
+    [/lineup/, { teamKey: "A", playerId: "p01", absent: true }],
   ];
 
   it.each(writeHandlers().map((h) => [`${h.method} ${h.file}`, h] as const))("%s does not write", async (_, h) => {

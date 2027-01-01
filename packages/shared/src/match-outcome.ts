@@ -5,6 +5,7 @@ export type OutcomeSide = "A" | "B";
 
 export type OutcomeMatch = {
   status?: string;
+  startedAt?: unknown;
   teamAId?: string | null;
   teamBId?: string | null;
   winnerTeamId?: string | null;

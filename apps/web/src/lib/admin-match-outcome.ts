@@ -7,7 +7,7 @@ import {
   validateCompletedSetScores,
   type OutcomeMatch,
 } from "@bsc/shared";
-import { loadScoringContext } from "@bsc/shared/server";
+import { incrementMatchesPlayedForMatch, loadScoringContext } from "@bsc/shared/server";
 
 export async function loadMatchForAdmin(db: Firestore, tournamentId: string, matchId: string) {
   const tournamentRef = db.collection("tournaments").doc(tournamentId);
@@ -93,6 +93,7 @@ export async function applyAdminOutcome(opts: {
     return { ok: true as const, warning: warning ?? null };
   }
 
+  const hadStarted = match.status === "IN_PROGRESS" || !!match.startedAt;
   const teamId = String(opts.teamId ?? "");
   const side = teamId === match.teamAId ? "A" : teamId === match.teamBId ? "B" : null;
   if (!side) return { error: "Choose which team forfeited or retired", status: 400 as const };
@@ -112,12 +113,20 @@ export async function applyAdminOutcome(opts: {
   if (warning && !opts.confirmPlayoffWarning) {
     return { error: warning, warning, needsConfirm: true, status: 409 as const };
   }
+  const startedAt = match.startedAt ?? (hadStarted ? Timestamp.now() : null);
   await matchRef.update({
     ...filled,
     completedAt: Timestamp.now(),
-    ...(match.status === "UPCOMING" ? { startedAt: Timestamp.now() } : {}),
+    ...(hadStarted && !match.startedAt ? { startedAt } : {}),
     editUnlock: null,
   });
+  if (hadStarted) {
+    await incrementMatchesPlayedForMatch(opts.db, opts.tournamentId, {
+      ...match,
+      status: "COMPLETED",
+      startedAt,
+    });
+  }
   await releaseMatchLocks(opts.db, opts.tournamentId, opts.matchId, opts.uid);
   return { ok: true as const, warning: warning ?? null, result: filled };
 }

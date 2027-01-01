@@ -5,6 +5,7 @@ import { getActiveUnlock, unlockCoversSet } from "../match-edit";
 import { addTeamTotals } from "../standings-rank";
 import { assertSnapshotWritable } from "../tournament-guard";
 import { aggregatePlayerStatsFromPlays } from "../tracker-config";
+import { playerCountsAsPlayed } from "../match-lineup";
 import { scoringContextFor } from "./trackers";
 
 export const lockRef = (tournamentRef: DocumentReference, matchId: string, side: Side) =>
@@ -109,7 +110,11 @@ export async function rebuildTournamentAggregates(db: Firestore, tournamentId: s
   const undecidedMatches: RebuildResult["undecidedMatches"] = [];
 
   for (const doc of matches.docs) {
-    const m = doc.data() as EngineMatch;
+    const m = doc.data() as EngineMatch & {
+      startedAt?: unknown;
+      absentAIds?: unknown;
+      absentBIds?: unknown;
+    };
     for (const [teamId, add] of Object.entries(engine.matchTotals(m))) {
       const into = totals.get(teamId);
       if (into) addTeamTotals(into, add);
@@ -119,7 +124,9 @@ export async function rebuildTournamentAggregates(db: Firestore, tournamentId: s
       undecidedMatches.push({ matchId: doc.id, label: `${teamName.get(m.teamAId) ?? m.teamAId} vs ${teamName.get(m.teamBId) ?? m.teamBId}` });
     }
     for (const [pid, p] of playersById) {
-      if (p.teamId === m.teamAId || p.teamId === m.teamBId) played.set(pid, (played.get(pid) ?? 0) + 1);
+      if (playerCountsAsPlayed(m, { id: pid, teamId: p.teamId })) {
+        played.set(pid, (played.get(pid) ?? 0) + 1);
+      }
     }
   }
 

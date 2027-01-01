@@ -3,7 +3,7 @@ import { captureActionRef, checkPeriodAccess, loadScoringContext, lockRef as tea
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
-import { PlayEntrySchema, TeamKeySchema, categoryCountsTowardPoints, frozenSetRulesPatch, isTrackerStatVisible } from "@bsc/shared";
+import { PlayEntrySchema, TeamKeySchema, categoryCountsTowardPoints, frozenSetRulesPatch, isPlayerAbsent, isTrackerStatVisible } from "@bsc/shared";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
 import { requireTracker } from "../../../../../../../lib/server-auth";
 import { logTrackerMatchAction } from "../../../../../../../lib/tracker-audit";
@@ -118,6 +118,9 @@ export async function POST(
         const p = snap.data() as any;
         if (p.teamId !== trackedTeamId) {
           return { status: 400 as const, error: "Player is not on the tracked team" };
+        }
+        if (isPlayerAbsent(match, teamKey, snap.id)) {
+          return { status: 409 as const, error: "That player is marked absent" };
         }
         playersById.set(snap.id, p);
       }

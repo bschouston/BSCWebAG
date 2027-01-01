@@ -93,6 +93,9 @@ export const MatchSchema = z.object({
   outcomeTeamId: z.string().nullable().optional(),
   outcomeReason: z.string().nullable().optional(),
   lastPlayAt: z.string().nullable().optional(),
+  /** Rostered players marked absent for this match. Missing means the full roster is present. */
+  absentAIds: z.array(z.string().min(1)).optional(),
+  absentBIds: z.array(z.string().min(1)).optional(),
   /** Optional fields set by the round-robin schedule generator. */
   divisionId: z.string().nullable().optional(),
   pairingType: MatchPairingTypeSchema.optional(),

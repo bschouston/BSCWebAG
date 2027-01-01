@@ -1,8 +1,8 @@
 import { assertTournamentWritable, isTournamentReadOnlyError, tournamentReadOnlyResponse } from "@bsc/shared/tournament-guard";
 import { frozenSetRulesPatch } from "@bsc/shared";
-import { holdsLock, loadScoringContext, lockRef as teamLockRef, renewHeldLock, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
+import { holdsLock, incrementMatchesPlayedForMatch, loadScoringContext, lockRef as teamLockRef, renewHeldLock, scoringErrorResponse, writeTeamTotalsChange, type ScoringContext } from "@bsc/shared/server";
 import { NextRequest, NextResponse } from "next/server";
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "firebase-admin/firestore";
 import type { MatchAction } from "@bsc/shared";
 import { getAdminDb } from "../../../../../../../lib/firebase/admin";
 import { requireTracker } from "../../../../../../../lib/server-auth";
@@ -96,34 +96,16 @@ export async function POST(
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    // After completion, bump matchesPlayed for rostered players on both teams.
     if (action === "complete" && "teams" in result && result.teams) {
-      const { teamAId, teamBId } = result.teams;
-      const playersSnap = await tournamentRef
-        .collection("players")
-        .where("teamId", "in", [teamAId, teamBId])
-        .get();
-      let batch = adminDb.batch();
-      let ops = 0;
-      for (const doc of playersSnap.docs) {
-        batch.set(
-          tournamentRef.collection("playerStats").doc(doc.id),
-          {
-            playerId: doc.id,
-            teamId: (doc.data() as any)?.teamId ?? null,
-            displayName: (doc.data() as any)?.displayName ?? null,
-            matchesPlayed: FieldValue.increment(1),
-          },
-          { merge: true }
-        );
-        ops += 1;
-        if (ops >= 450) {
-          await batch.commit();
-          batch = adminDb.batch();
-          ops = 0;
-        }
-      }
-      if (ops > 0) await batch.commit();
+      const completed = (await matchRef.get()).data() ?? {};
+      await incrementMatchesPlayedForMatch(adminDb, tournamentId, {
+        status: "COMPLETED",
+        startedAt: completed.startedAt ?? now,
+        teamAId: completed.teamAId ?? result.teams.teamAId,
+        teamBId: completed.teamBId ?? result.teams.teamBId,
+        absentAIds: completed.absentAIds,
+        absentBIds: completed.absentBIds,
+      });
     }
 
     void logTrackerMatchAction(adminDb, user, tournamentId, matchId, null, "match_status", {

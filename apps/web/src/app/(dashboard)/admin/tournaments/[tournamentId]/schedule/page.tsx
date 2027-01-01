@@ -17,7 +17,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getMatchDeleteBlockers, getMatchResetBlockers, getMatchEditBlockers, formatSetScores, isSavedPlayoffBracket, matchOutcomeLabel } from "@bsc/shared";
+import { getMatchDeleteBlockers, getMatchResetBlockers, getMatchEditBlockers, formatSetScores, isPlayerAbsent, isSavedPlayoffBracket, matchOutcomeLabel } from "@bsc/shared";
 import { RecentlyRemovedMatches } from "@/components/admin/recently-removed-matches";
 import { ColorBadge } from "@/components/ui/color-badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -57,6 +57,15 @@ type MatchRow = {
   winnerTeamId?: string | null;
   outcome?: string | null;
   outcomeReason?: string | null;
+  absentAIds?: string[];
+  absentBIds?: string[];
+};
+
+type PlayerRow = {
+  id: string;
+  displayName?: string;
+  teamId?: string | null;
+  number?: number | null;
 };
 
 const NO_TRACKING_TEAM = "__none__";
@@ -165,6 +174,7 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
   const { tournamentId } = use(params);
   const { user } = useAuth();
   const [teams, setTeams] = useState<TeamRow[]>([]);
+  const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [divisions, setDivisions] = useState<DivisionRow[]>([]);
   const [matches, setMatches] = useState<MatchRow[]>([]);
   const [locks, setLocks] = useState<ActiveLock[]>([]);
@@ -197,6 +207,9 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
   const [outcomeWarning, setOutcomeWarning] = useState<string | null>(null);
   const [outcomeError, setOutcomeError] = useState<string | null>(null);
   const [savingOutcome, setSavingOutcome] = useState(false);
+  const [lineupMatch, setLineupMatch] = useState<MatchRow | null>(null);
+  const [lineupError, setLineupError] = useState<string | null>(null);
+  const [savingLineupId, setSavingLineupId] = useState<string | null>(null);
 
   const [config, setConfig] = useState<ScheduleConfigForm>({
     ...DEFAULT_CONFIG,
@@ -294,6 +307,13 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
     );
     return onSnapshot(q, (snap) => {
       setMatches(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as MatchRow[]);
+    });
+  }, [user, tournamentId]);
+
+  useEffect(() => {
+    if (!user || !db) return;
+    return onSnapshot(collection(db, "tournaments", tournamentId, "players"), (snap) => {
+      setPlayers(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PlayerRow, "id">) })));
     });
   }, [user, tournamentId]);
 
@@ -747,6 +767,29 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
         const [a, b] = part.split(/[-:]/).map((n) => Number(n.trim()));
         return { a, b };
       });
+
+  const liveLineupMatch = lineupMatch
+    ? matches.find((m) => m.id === lineupMatch.id) ?? lineupMatch
+    : null;
+
+  const saveLineup = async (match: MatchRow, teamKey: "A" | "B", playerId: string, absent: boolean) => {
+    setSavingLineupId(playerId);
+    setLineupError(null);
+    try {
+      const headers = await authHeaders();
+      const res = await fetch(`/api/tournaments/${tournamentId}/matches/${match.id}/lineup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ teamKey, playerId, absent }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error ?? "Failed to update lineup");
+    } catch (err) {
+      setLineupError(err instanceof Error ? err.message : "Failed to update lineup");
+    } finally {
+      setSavingLineupId(null);
+    }
+  };
 
   const saveOutcome = async (confirmPlayoffWarning = false) => {
     if (!outcomeMatch || !outcomeAction) return;
@@ -1521,6 +1564,18 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
                           Result
                         </Button>
                       ) : null}
+                      {m.status !== "CANCELLED" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setLineupMatch(m);
+                            setLineupError(null);
+                          }}
+                        >
+                          Lineup
+                        </Button>
+                      ) : null}
                       <Button
                         variant="outline"
                         size="sm"
@@ -1573,6 +1628,67 @@ export default function SchedulePage({ params }: { params: Promise<{ tournamentI
       </Card>
 
       <RecentlyRemovedMatches tournamentId={tournamentId} refreshKey={recoveryKey} onRestored={load} />
+
+      <Dialog
+        open={lineupMatch != null}
+        onOpenChange={(open) => {
+          if (!open && !savingLineupId) setLineupMatch(null);
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Match lineup</DialogTitle>
+            <DialogDescription>
+              Everyone starts present. Mark a player absent if they did not play this match.
+            </DialogDescription>
+          </DialogHeader>
+          {liveLineupMatch ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {(["A", "B"] as const).map((side) => {
+                const teamId = side === "A" ? liveLineupMatch.teamAId : liveLineupMatch.teamBId;
+                const roster = players
+                  .filter((p) => p.teamId === teamId)
+                  .sort((a, b) => (a.number ?? 999) - (b.number ?? 999) || String(a.displayName ?? "").localeCompare(String(b.displayName ?? "")));
+                return (
+                  <div key={side} className="space-y-2">
+                    <p className="text-sm font-semibold text-foreground">{teamName(teamId)}</p>
+                    {roster.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No players on this team.</p>
+                    ) : (
+                      roster.map((p) => {
+                        const absent = isPlayerAbsent(liveLineupMatch, side, p.id);
+                        return (
+                          <div key={p.id} className="flex items-center justify-between gap-2">
+                            <span className="text-sm text-foreground">
+                              {p.number != null ? `#${p.number} ` : ""}
+                              {p.displayName ?? p.id}
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={absent ? "outline" : "secondary"}
+                              disabled={savingLineupId === p.id}
+                              onClick={() => void saveLineup(liveLineupMatch, side, p.id, !absent)}
+                            >
+                              {absent ? "Absent" : "Present"}
+                            </Button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+          {lineupError ? <p className="text-sm text-destructive">{lineupError}</p> : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLineupMatch(null)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={outcomeMatch != null && outcomeAction != null}

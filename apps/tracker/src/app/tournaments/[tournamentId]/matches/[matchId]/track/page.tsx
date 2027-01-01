@@ -26,6 +26,7 @@ import {
   type TrackerConfig,
   DEFAULT_TRACKER_COLORS,
   DEFAULT_TRACKER_LAYOUT,
+  isPlayerAbsent,
   isTrackerStatVisible,
   type PlayerLayout,
   type StatCategory,
@@ -63,6 +64,8 @@ type MatchDoc = {
   phase?: string | null;
   startedAt?: unknown;
   setRules?: TrackerConfig["setRules"];
+  absentAIds?: string[];
+  absentBIds?: string[];
 };
 
 type PlayerRow = { id: string; displayName: string; number?: number | null };
@@ -511,8 +514,33 @@ export default function TrackPage({
   const matchDecided = live?.periodDecidesMatch ?? false;
 
   /** Tap-to-record: queue serializes rapid taps so none are dropped. */
+  const absentIds = teamKey === "A" ? match?.absentAIds ?? [] : match?.absentBIds ?? [];
+  const canEditLineup =
+    !viewOnly &&
+    status !== "CANCELLED" &&
+    (lockReady || viewedSetUnlocked || editMode) &&
+    (status !== "COMPLETED" || viewedSetUnlocked || editMode);
+
+  const setPlayerAbsent = async (playerId: string, absent: boolean) => {
+    if (!canEditLineup) return;
+    setError(null);
+    try {
+      await api(`/api/tournaments/${tournamentId}/matches/${matchId}/lineup`, {
+        teamKey,
+        playerId,
+        absent,
+      });
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to update lineup");
+    }
+  };
+
   const recordTap = (playerId: string | null, statKey: string) => {
     if (!canRecord) return;
+    if (playerId && isPlayerAbsent(match ?? {}, teamKey, playerId)) {
+      setError("That player is marked absent");
+      return;
+    }
     const flashId = `${playerId ?? "team"}:${statKey}`;
     setFlash(flashId);
     setTimeout(() => setFlash((f) => (f === flashId ? null : f)), 500);
@@ -748,6 +776,9 @@ export default function TrackPage({
     gridColumns,
     playerLayout,
     viewOnly,
+    absentIds,
+    canEditLineup,
+    onToggleAbsent: setPlayerAbsent,
   };
 
   const historyProps = {
@@ -1303,6 +1334,9 @@ type PlayerGridProps = {
   gridColumns?: 2 | 3;
   playerLayout?: PlayerLayout;
   viewOnly?: boolean;
+  absentIds?: string[];
+  canEditLineup?: boolean;
+  onToggleAbsent?: (playerId: string, absent: boolean) => void;
 };
 
 function TrackPlayerGrid({
@@ -1321,7 +1355,11 @@ function TrackPlayerGrid({
   gridColumns = 2,
   playerLayout = "grid",
   viewOnly,
+  absentIds = [],
+  canEditLineup,
+  onToggleAbsent,
 }: PlayerGridProps) {
+  const absentSet = new Set(absentIds);
   // Rows layout: line 1 = positive only; line 2 = positive_points then negatives.
   const topRowStats = playerStatsByCategory
     .filter((g) => g.category === "positive")
@@ -1355,6 +1393,9 @@ function TrackPlayerGrid({
                 <span className="w-6" />
               )}
               <span className="font-medium">{p.displayName}</span>
+              {absentSet.has(p.id) ? (
+                <span className="text-xs font-semibold text-amber-800 dark:text-amber-200">Absent</span>
+              ) : null}
             </li>
           ))}
           {roster.length === 0 ? (
@@ -1411,17 +1452,26 @@ function TrackPlayerGrid({
               key={p.id}
               className={cn(
                 "rounded-lg border bg-card flex flex-col min-w-0 flex-1 min-h-0",
-                compact ? "gap-0.5 px-1.5 py-1" : "gap-1 px-2 py-1.5"
+                compact ? "gap-0.5 px-1.5 py-1" : "gap-1 px-2 py-1.5",
+                absentSet.has(p.id) && "opacity-80"
               )}
             >
-              <div
-                className={cn(
-                  "shrink-0 font-semibold leading-tight text-foreground break-words",
-                  compact ? "text-[13px]" : "text-base"
-                )}
-                title={p.displayName}
-              >
-                {p.displayName}
+              <div className="flex items-start justify-between gap-2">
+                <div
+                  className={cn(
+                    "shrink-0 font-semibold leading-tight text-foreground break-words",
+                    compact ? "text-[13px]" : "text-base"
+                  )}
+                  title={p.displayName}
+                >
+                  {p.displayName}
+                </div>
+                <LineupToggle
+                  absent={absentSet.has(p.id)}
+                  disabled={!canEditLineup}
+                  compact={compact}
+                  onToggle={() => onToggleAbsent?.(p.id, !absentSet.has(p.id))}
+                />
               </div>
               <div className={cn("flex items-stretch min-w-0 flex-1", compact ? "gap-1.5" : "gap-2")}>
                 <div
@@ -1449,6 +1499,7 @@ function TrackPlayerGrid({
                           color={colorForCategory(colors, s.category)}
                           flashing={flash === `${p.id}:${s.key}`}
                           compact={compact}
+                          disabled={absentSet.has(p.id)}
                           className="flex-1 min-w-0 px-0.5"
                           onTap={() => recordTap(p.id, s.key)}
                         />
@@ -1464,6 +1515,7 @@ function TrackPlayerGrid({
                           color={colorForCategory(colors, s.category)}
                           flashing={flash === `${p.id}:${s.key}`}
                           compact={compact}
+                          disabled={absentSet.has(p.id)}
                           className="flex-1 min-w-0 px-0.5"
                           onTap={() => recordTap(p.id, s.key)}
                         />
@@ -1492,17 +1544,26 @@ function TrackPlayerGrid({
               key={p.id}
               className={cn(
                 "rounded-lg border bg-card flex flex-col min-h-0 overflow-hidden",
-                compact ? "px-1.5 py-1 gap-0.5" : "px-3 py-3 gap-2"
+                compact ? "px-1.5 py-1 gap-0.5" : "px-3 py-3 gap-2",
+                absentSet.has(p.id) && "opacity-80"
               )}
             >
-              <div
-                className={cn(
-                  "shrink-0 font-extrabold leading-tight break-words",
-                  compact ? "text-[13px]" : "text-lg"
-                )}
-                title={p.displayName}
-              >
-                {p.displayName}
+              <div className="flex items-start justify-between gap-2">
+                <div
+                  className={cn(
+                    "shrink-0 font-extrabold leading-tight break-words",
+                    compact ? "text-[13px]" : "text-lg"
+                  )}
+                  title={p.displayName}
+                >
+                  {p.displayName}
+                </div>
+                <LineupToggle
+                  absent={absentSet.has(p.id)}
+                  disabled={!canEditLineup}
+                  compact={compact}
+                  onToggle={() => onToggleAbsent?.(p.id, !absentSet.has(p.id))}
+                />
               </div>
               <div
                 className={cn(
@@ -1530,6 +1591,7 @@ function TrackPlayerGrid({
                           color={colorForCategory(colors, s.category)}
                           flashing={flash === `${p.id}:${s.key}`}
                           compact={compact}
+                          disabled={absentSet.has(p.id)}
                           onTap={() => recordTap(p.id, s.key)}
                         />
                       ))}
@@ -1542,6 +1604,36 @@ function TrackPlayerGrid({
         </div>
       )}
     </div>
+  );
+}
+
+function LineupToggle({
+  absent,
+  disabled,
+  compact,
+  onToggle,
+}: {
+  absent: boolean;
+  disabled?: boolean;
+  compact?: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onToggle}
+      className={cn(
+        "shrink-0 rounded-md border px-2 py-0.5 font-semibold",
+        compact ? "text-[11px]" : "text-xs",
+        absent
+          ? "border-amber-700/40 bg-amber-500/15 text-amber-900 dark:border-amber-300/40 dark:text-amber-100"
+          : "border-border bg-muted text-foreground",
+        disabled && "cursor-not-allowed"
+      )}
+    >
+      {absent ? "Absent" : "Present"}
+    </button>
   );
 }
 
@@ -1681,6 +1773,7 @@ function StatButton({
   compact,
   label,
   className,
+  disabled,
 }: {
   stat: TrackerStat;
   color: string;
@@ -1689,16 +1782,19 @@ function StatButton({
   compact?: boolean;
   label?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onTap}
+      disabled={disabled}
       title={label ?? stat.label ?? stat.shortLabel}
       className={cn(
         "relative font-bold transition-all select-none active:scale-95 inline-flex items-center justify-center overflow-hidden min-w-0",
         compact ? BTN.compact : BTN.normal,
         flashing && "scale-95 ring-4 ring-white/90 shadow-lg brightness-110",
+        disabled && "opacity-100 cursor-not-allowed active:scale-100 saturate-50",
         className
       )}
       style={{ backgroundColor: color, color: textColorFor(color) }}
