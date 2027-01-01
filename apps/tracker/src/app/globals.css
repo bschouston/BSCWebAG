@@ -88,4 +88,9 @@
   body {
     @apply bg-background text-foreground;
   }
+  html.dark [data-slot="button"]:disabled,
+  html.dark [data-slot="select-trigger"]:disabled,
+  html.dark input:disabled {
+    opacity: 1;
+  }
 }

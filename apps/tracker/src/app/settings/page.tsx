@@ -168,7 +168,11 @@ export default function SportsSettingsIndexPage() {
               stay inside that tournament.
             </p>
           </div>
-          <Button onClick={openCreate} disabled={loading || containerTypes.length === 0}>
+          <Button
+            className="h-11 disabled:opacity-100"
+            onClick={openCreate}
+            disabled={loading || containerTypes.length === 0}
+          >
             <Plus className="h-4 w-4 mr-1.5" />
             Add tracker
           </Button>
@@ -176,7 +180,11 @@ export default function SportsSettingsIndexPage() {
 
         <ScoringHelp />
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && (
+          <p className="text-sm font-semibold text-red-200" role="alert">
+            {error}
+          </p>
+        )}
 
         {loading ? (
           <p className="text-muted-foreground">Loading…</p>
@@ -201,7 +209,7 @@ export default function SportsSettingsIndexPage() {
                   <ScoringEngineInfo engine={t.engine} />
                   <Link
                     href={`/settings/${t.sport}`}
-                    className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                    className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                   >
                     Open settings
                   </Link>
@@ -230,9 +238,12 @@ export default function SportsSettingsIndexPage() {
 
           <div className="space-y-3 py-2">
             <div className="space-y-1">
-              <Label>Scoring type</Label>
+              <Label htmlFor="tracker-scoring-type">Scoring type</Label>
               <Select value={containerType} onValueChange={onTypeChange}>
-                <SelectTrigger>
+                <SelectTrigger
+                  id="tracker-scoring-type"
+                  className="h-11 w-full data-[size=default]:h-11"
+                >
                   <SelectValue placeholder="Select a scoring type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -253,6 +264,7 @@ export default function SportsSettingsIndexPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={selectedType?.name ?? "Display name"}
+                className="h-11"
               />
             </div>
 
@@ -263,6 +275,7 @@ export default function SportsSettingsIndexPage() {
                 value={sport}
                 onChange={(e) => setSport(e.target.value)}
                 placeholder={selectedType?.defaultSport ?? "sport_slug"}
+                className="h-11"
               />
               <p className="text-xs text-muted-foreground">
                 Used in settings URL and config doc. Tracker id will be{" "}
@@ -270,14 +283,24 @@ export default function SportsSettingsIndexPage() {
               </p>
             </div>
 
-            {formError && <p className="text-sm text-destructive">{formError}</p>}
+            {formError && (
+              <p className="text-sm font-semibold text-red-200" role="alert">
+                {formError}
+              </p>
+            )}
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={submitting}>
+            <Button
+              variant="outline"
+              className="h-11 disabled:opacity-100"
+              onClick={() => setOpen(false)}
+              disabled={submitting}
+            >
               Cancel
             </Button>
             <Button
+              className="h-11 disabled:opacity-100"
               onClick={() => void create()}
               disabled={submitting || !containerType || !name.trim()}
             >

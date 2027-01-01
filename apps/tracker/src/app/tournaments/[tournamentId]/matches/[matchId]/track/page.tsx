@@ -42,6 +42,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Label,
   cn,
 } from "@bsc/ui";
 import { db } from "@/lib/firebase/client";
@@ -81,14 +82,16 @@ type PlayRow = {
 };
 
 const BTN = {
-  compact: "h-9 min-h-9 min-w-0 px-1 text-[10px] rounded-lg",
-  normal: "h-11 min-h-11 min-w-0 px-1.5 text-xs sm:text-sm rounded-lg",
+  compact: "min-h-11 min-w-0 px-1 py-1 text-xs rounded-lg",
+  normal: "min-h-11 min-w-0 px-1.5 py-1 text-xs sm:text-sm rounded-lg",
 } as const;
 
 const LIFECYCLE_BTN = {
-  compact: "h-9 w-full font-bold",
-  normal: "h-11 w-full font-bold",
+  compact: "h-11 min-h-11 w-full font-bold disabled:opacity-100",
+  normal: "h-11 min-h-11 w-full font-bold disabled:opacity-100",
 } as const;
+
+const ERROR_TEXT = "text-sm font-semibold text-red-200";
 
 /** Display order for stat category rows (each color gets its own row). */
 const STAT_CATEGORY_ORDER: StatCategory[] = ["positive", "positive_points", "negative"];
@@ -833,20 +836,28 @@ export default function TrackPage({
           </DialogDescription>
         </DialogHeader>
         {unlockNeedsPasscode ? (
-          <Input
-            type="password"
-            inputMode="numeric"
-            maxLength={4}
-            autoFocus
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value.replace(/\D/g, ""))}
-            placeholder="••••"
-            className="text-center text-2xl tracking-[0.5em] h-14"
-          />
+          <>
+            <Label htmlFor="tracker-unlock-passcode">Passcode</Label>
+            <Input
+              id="tracker-unlock-passcode"
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              autoFocus
+              value={passcode}
+              onChange={(e) => setPasscode(e.target.value.replace(/\D/g, ""))}
+              placeholder="••••"
+              className="text-center text-2xl tracking-[0.5em] h-14"
+            />
+          </>
         ) : null}
-        {unlockError && <p className="text-sm text-destructive">{unlockError}</p>}
+        {unlockError && (
+          <p className={ERROR_TEXT} role="alert">
+            {unlockError}
+          </p>
+        )}
         <Button
-          className="font-bold"
+          className="h-11 font-bold disabled:opacity-100"
           onClick={() => void requestUnlock()}
           disabled={unlockBusy || (unlockNeedsPasscode && passcode.length !== 4)}
         >
@@ -865,13 +876,17 @@ export default function TrackPage({
         </DialogHeader>
         <DialogFooter>
           {!confirmDialog?.hideCancel && (
-            <Button variant="outline" onClick={() => setConfirmDialog(null)}>
+            <Button
+              variant="outline"
+              className="h-11 disabled:opacity-100"
+              onClick={() => setConfirmDialog(null)}
+            >
               Cancel
             </Button>
           )}
           <Button
             variant={confirmDialog?.destructive ? "destructive" : "default"}
-            className="font-bold"
+            className="h-11 font-bold disabled:opacity-100"
             onClick={() => {
               const action = confirmDialog?.onConfirm;
               setConfirmDialog(null);
@@ -889,10 +904,10 @@ export default function TrackPage({
     return (
       <main className="max-w-xl mx-auto p-6 space-y-4">
         <h1 className="text-2xl font-extrabold tracking-tight">Tracking unavailable</h1>
-        <p className="text-destructive">
+        <p className={ERROR_TEXT} role="alert">
           {setupError ?? lockError ?? error ?? "Another tablet holds the lock for this team."}
         </p>
-        <Button variant="outline" asChild>
+        <Button variant="outline" className="h-11" asChild>
           <Link href={`/tournaments/${tournamentId}/matches/${matchId}`}>
             ← Back to team selection
           </Link>
@@ -908,28 +923,28 @@ export default function TrackPage({
   return (
     <main className="h-dvh flex flex-col overflow-hidden">
       {!online && (
-        <div className="shrink-0 bg-destructive text-white text-xs font-semibold text-center py-1.5 flex items-center justify-center gap-2">
+        <div className="shrink-0 bg-red-950 text-red-100 text-xs font-semibold text-center py-1.5 flex items-center justify-center gap-2">
           <WifiOff className="h-3.5 w-3.5" /> Offline — reconnect to keep recording stats
         </div>
       )}
       {lockState === "reconnecting" && (
-        <div className="shrink-0 bg-amber-500/15 text-amber-800 dark:text-amber-200 text-xs font-semibold text-center py-1.5">
+        <div className="shrink-0 bg-amber-500/15 text-amber-100 text-xs font-semibold text-center py-1.5">
           Reconnecting — this tablet is keeping the session and will retry the lock
         </div>
       )}
       {viewOnly && (
-        <div className="shrink-0 bg-muted text-muted-foreground text-xs font-semibold text-center py-1.5">
+        <div className="shrink-0 bg-muted text-foreground text-xs font-semibold text-center py-1.5">
           Viewing completed match — read only
         </div>
       )}
       {bothTeams && !viewOnly && (
-        <div className="shrink-0 flex gap-2 px-3 py-2">
+        <div className="shrink-0 flex flex-wrap gap-2 px-3 py-2">
           {(["A", "B"] as const).map((side) => (
             <Button
               key={side}
               type="button"
-              size="sm"
               variant={recordingSide === side ? "default" : "outline"}
+              className="h-11 min-w-0 flex-1 whitespace-normal break-words disabled:opacity-100"
               onClick={() => {
                 void waitForIdle().then(() => setRecordingSide(side));
               }}
@@ -940,19 +955,19 @@ export default function TrackPage({
         </div>
       )}
       {editMode && (
-        <div className="shrink-0 bg-amber-500/15 text-amber-800 dark:text-amber-200 text-xs font-semibold text-center py-1.5">
+        <div className="shrink-0 bg-amber-500/15 text-amber-100 text-xs font-semibold text-center py-1.5">
           Editing completed match — taps and score changes save live to public stats
         </div>
       )}
 
-      {/* Tablet landscape: fixed 2-column layout, no page scroll */}
+      {/* Tablet landscape: two-column layout; player list and history scroll when needed */}
       <div className="hidden lg:landscape:flex flex-1 min-h-0 flex-col">
         <TrackTopBar {...topBarProps} />
         <div className="flex-1 min-h-0 grid grid-cols-[3fr_2fr] gap-3 px-3 pb-3">
-          <div className="min-h-0 min-w-0 flex flex-col">
+          <div className="min-h-0 min-w-0 flex flex-col overflow-y-auto">
             <TrackPlayerGrid {...captureProps} compact />
           </div>
-          <div className="min-h-0 min-w-0 flex flex-col gap-2">
+          <div className="min-h-0 min-w-0 flex flex-col gap-2 overflow-y-auto">
             <TrackScoreboardPanel {...scoreboardProps} compact />
             {status !== "UPCOMING" && (
               <TrackRecentPlaysPanel {...historyProps} compact />
@@ -1006,21 +1021,21 @@ function TrackTopBar({
       <button
         type="button"
         onClick={() => void onBack()}
-        className="text-xs text-muted-foreground hover:text-foreground"
+        className="inline-flex min-h-11 shrink-0 items-center px-2 text-sm text-foreground hover:text-primary"
       >
         ← Back
       </button>
-      <div className="text-xs text-muted-foreground text-center">
+      <div className="min-w-0 flex-1 text-xs text-muted-foreground text-center break-words">
         {viewOnly ? "Viewing" : editMode ? "Editing" : "Tracking"}{" "}
         <strong className="text-foreground">{trackedTeamName}</strong>
         {viewOnly ? (
           <span className="ml-1">· read only</span>
         ) : editMode ? (
-          <span className="ml-1 text-amber-600 dark:text-amber-400">· admin edit</span>
+          <span className="ml-1 text-amber-200">· admin edit</span>
         ) : lockState === "held" ? (
-          <span className="text-green-500"> · Lock held</span>
+          <span className="text-green-400"> · Lock held</span>
         ) : lockState === "reconnecting" ? (
-          <span className="text-amber-700 dark:text-amber-300"> · Reconnecting</span>
+          <span className="text-amber-200"> · Reconnecting</span>
         ) : (
           " · Connecting…"
         )}
@@ -1028,7 +1043,7 @@ function TrackTopBar({
           <span className="ml-2 text-primary">saving {pendingTaps}…</span>
         )}
       </div>
-      <Button variant="ghost" size="xs" onClick={() => void onSignOut()}>
+      <Button variant="ghost" className="h-11 shrink-0" onClick={() => void onSignOut()}>
         Sign out
       </Button>
     </div>
@@ -1116,7 +1131,7 @@ function TrackScoreboardPanel({
       )}
     >
       {viewedSetUnlockedBanner && (
-        <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-2 py-1 text-[11px] text-center font-semibold">
+        <div className="rounded-lg border border-amber-300/50 bg-amber-500/10 px-2 py-1 text-xs text-center font-semibold text-amber-100">
           Editing locked {status === "COMPLETED" ? "match" : `Set ${activeSet}`}
         </div>
       )}
@@ -1133,7 +1148,7 @@ function TrackScoreboardPanel({
           const scoreB =
             score?.b ?? (setNo === activeSet && status === "IN_PROGRESS" ? 0 : null);
           return (
-        <button
+            <button
               key={setNo}
               type="button"
               onClick={() => {
@@ -1141,17 +1156,22 @@ function TrackScoreboardPanel({
                 onViewSet(setNo);
               }}
               disabled={!played && status !== "COMPLETED"}
+              aria-label={
+                scoreA != null && scoreB != null
+                  ? `Set ${setNo}, ${teamAName} ${scoreA} to ${scoreB} ${teamBName}`
+                  : `Set ${setNo}`
+              }
               title={
                 scoreA != null && scoreB != null
                   ? `${teamAName} ${scoreA} – ${scoreB} ${teamBName}`
                   : undefined
               }
               className={cn(
-                "flex flex-col items-center rounded-lg border transition-colors",
+                "flex min-h-11 flex-col items-center rounded-lg border transition-colors",
                 compact ? "px-3 py-1 min-w-[4.5rem]" : "px-4 py-2 min-w-24",
                 isViewed
                   ? "border-primary bg-primary/10"
-                  : "hover:bg-muted/50 disabled:opacity-40 disabled:hover:bg-transparent"
+                  : "hover:bg-muted/50 disabled:opacity-100 disabled:text-muted-foreground disabled:hover:bg-transparent"
               )}
             >
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-0.5">
@@ -1306,7 +1326,7 @@ function TrackScoreboardPanel({
       {error && (
         <p
           className={cn(
-            "rounded-md border border-red-500/40 bg-red-500/15 px-3 py-2 text-center font-semibold text-red-700 dark:border-red-400/50 dark:bg-red-500/20 dark:text-red-200",
+            "rounded-md border border-red-400/50 bg-red-500/20 px-3 py-2 text-center font-semibold text-red-200",
             compact ? "text-xs" : "text-sm"
           )}
           role="alert"
@@ -1394,7 +1414,7 @@ function TrackPlayerGrid({
               )}
               <span className="font-medium">{p.displayName}</span>
               {absentSet.has(p.id) ? (
-                <span className="text-xs font-semibold text-amber-800 dark:text-amber-200">Absent</span>
+                <span className="text-xs font-semibold text-amber-100">Absent</span>
               ) : null}
             </li>
           ))}
@@ -1420,7 +1440,7 @@ function TrackPlayerGrid({
   if (!canRecord) return null;
 
   return (
-    <div className={cn("flex flex-col min-h-0", compact ? "h-full gap-1.5" : "gap-3")}>
+    <div className={cn("flex flex-col min-h-0", compact ? "min-h-full gap-1.5" : "gap-3")}>
       {teamStatsByCategory.length > 0 && (
         <div className={cn("shrink-0", compact ? "space-y-1" : "space-y-2")}>
           {teamStatsByCategory.map(({ category, stats: catStats }) => (
@@ -1433,6 +1453,7 @@ function TrackPlayerGrid({
                   flashing={flash === `team:${s.key}`}
                   compact={compact}
                   className="min-w-[4.5rem] max-w-full"
+                  ariaLabel={s.label}
                   onTap={() => recordTap(null, s.key)}
                 />
               ))}
@@ -1446,27 +1467,30 @@ function TrackPlayerGrid({
           No players on this team yet.
         </div>
       ) : playerLayout === "rows" ? (
-        <div className={cn("flex flex-col flex-1 min-h-0", compact ? "gap-1" : "gap-1.5")}>
+        <div className={cn("flex flex-col", compact ? "gap-1 overflow-y-auto" : "gap-1.5")}>
           {roster.map((p) => (
             <div
               key={p.id}
               className={cn(
-                "rounded-lg border bg-card flex flex-col min-w-0 flex-1 min-h-0",
-                compact ? "gap-0.5 px-1.5 py-1" : "gap-1 px-2 py-1.5",
-                absentSet.has(p.id) && "opacity-80"
+                "rounded-lg border bg-card flex flex-col min-w-0 shrink-0",
+                compact ? "gap-0.5 px-1.5 py-1" : "gap-1 px-2 py-1.5"
               )}
             >
               <div className="flex items-start justify-between gap-2">
                 <div
                   className={cn(
-                    "shrink-0 font-semibold leading-tight text-foreground break-words",
-                    compact ? "text-[13px]" : "text-base"
+                    "min-w-0 font-semibold leading-tight text-foreground break-words",
+                    compact ? "text-sm" : "text-base"
                   )}
                   title={p.displayName}
                 >
                   {p.displayName}
+                  {absentSet.has(p.id) ? (
+                    <span className="ml-2 text-xs font-semibold text-amber-100">Absent</span>
+                  ) : null}
                 </div>
                 <LineupToggle
+                  playerName={p.displayName}
                   absent={absentSet.has(p.id)}
                   disabled={!canEditLineup}
                   compact={compact}
@@ -1501,6 +1525,7 @@ function TrackPlayerGrid({
                           compact={compact}
                           disabled={absentSet.has(p.id)}
                           className="flex-1 min-w-0 px-0.5"
+                          ariaLabel={`${p.displayName}: ${s.label}`}
                           onTap={() => recordTap(p.id, s.key)}
                         />
                       ))}
@@ -1517,6 +1542,7 @@ function TrackPlayerGrid({
                           compact={compact}
                           disabled={absentSet.has(p.id)}
                           className="flex-1 min-w-0 px-0.5"
+                          ariaLabel={`${p.displayName}: ${s.label}`}
                           onTap={() => recordTap(p.id, s.key)}
                         />
                       ))}
@@ -1530,9 +1556,9 @@ function TrackPlayerGrid({
       ) : (
         <div
           className={cn(
-            "grid flex-1 min-h-0",
+            "grid",
             compact
-              ? "grid-cols-3 grid-rows-2 gap-1.5"
+              ? cn("gap-1.5 overflow-y-auto", gridColumns === 3 ? "grid-cols-3" : "grid-cols-2")
               : cn(
                   "gap-3",
                   gridColumns === 3 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"
@@ -1543,22 +1569,25 @@ function TrackPlayerGrid({
             <div
               key={p.id}
               className={cn(
-                "rounded-lg border bg-card flex flex-col min-h-0 overflow-hidden",
-                compact ? "px-1.5 py-1 gap-0.5" : "px-3 py-3 gap-2",
-                absentSet.has(p.id) && "opacity-80"
+                "rounded-lg border bg-card flex flex-col shrink-0",
+                compact ? "px-1.5 py-1 gap-0.5" : "px-3 py-3 gap-2"
               )}
             >
               <div className="flex items-start justify-between gap-2">
                 <div
                   className={cn(
-                    "shrink-0 font-extrabold leading-tight break-words",
-                    compact ? "text-[13px]" : "text-lg"
+                    "min-w-0 font-extrabold leading-tight text-foreground break-words",
+                    compact ? "text-sm" : "text-lg"
                   )}
                   title={p.displayName}
                 >
                   {p.displayName}
+                  {absentSet.has(p.id) ? (
+                    <span className="ml-2 text-xs font-semibold text-amber-100">Absent</span>
+                  ) : null}
                 </div>
                 <LineupToggle
+                  playerName={p.displayName}
                   absent={absentSet.has(p.id)}
                   disabled={!canEditLineup}
                   compact={compact}
@@ -1592,6 +1621,7 @@ function TrackPlayerGrid({
                           flashing={flash === `${p.id}:${s.key}`}
                           compact={compact}
                           disabled={absentSet.has(p.id)}
+                          ariaLabel={`${p.displayName}: ${s.label}`}
                           onTap={() => recordTap(p.id, s.key)}
                         />
                       ))}
@@ -1608,11 +1638,13 @@ function TrackPlayerGrid({
 }
 
 function LineupToggle({
+  playerName,
   absent,
   disabled,
   compact,
   onToggle,
 }: {
+  playerName: string;
   absent: boolean;
   disabled?: boolean;
   compact?: boolean;
@@ -1623,11 +1655,13 @@ function LineupToggle({
       type="button"
       disabled={disabled}
       onClick={onToggle}
+      aria-pressed={absent}
+      aria-label={absent ? `${playerName}: Absent` : `${playerName}: Present`}
       className={cn(
-        "shrink-0 rounded-md border px-2 py-0.5 font-semibold",
-        compact ? "text-[11px]" : "text-xs",
+        "shrink-0 min-h-11 rounded-md border px-3 font-semibold",
+        compact ? "text-xs" : "text-sm",
         absent
-          ? "border-amber-700/40 bg-amber-500/15 text-amber-900 dark:border-amber-300/40 dark:text-amber-100"
+          ? "border-amber-300/40 bg-amber-500/15 text-amber-100"
           : "border-border bg-muted text-foreground",
         disabled && "cursor-not-allowed"
       )}
@@ -1690,10 +1724,9 @@ function TrackRecentPlaysPanel({
           <Button
             type="button"
             variant="outline"
-            size="xs"
             onClick={onUndoLast}
             disabled={busy || !canUndoLast}
-            className="shrink-0"
+            className="h-11 shrink-0 disabled:opacity-100"
           >
             <Undo2 className={compact ? "h-3 w-3" : "h-3.5 w-3.5"} />
             Undo last
@@ -1722,7 +1755,7 @@ function TrackRecentPlaysPanel({
               >
                 #{play.seq}
               </div>
-              <div className={cn("flex-1 truncate", compact ? "text-[11px]" : "text-sm")}>
+              <div className={cn("min-w-0 flex-1 break-words", compact ? "text-xs" : "text-sm")}>
                 {play.kind === "score_adjust" ? (
                   <span>
                     Score {play.delta != null && play.delta > 0 ? "+" : ""}
@@ -1745,10 +1778,7 @@ function TrackRecentPlaysPanel({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className={cn(
-                    "shrink-0 text-muted-foreground hover:text-destructive",
-                    compact ? "h-6 w-6" : "h-8 w-8"
-                  )}
+                  className="h-11 w-11 shrink-0 text-muted-foreground hover:text-red-200 disabled:opacity-100"
                   onClick={() => void onDeletePlay(play.id)}
                   disabled={busy}
                   aria-label={`Delete play #${play.seq}`}
@@ -1774,6 +1804,7 @@ function StatButton({
   label,
   className,
   disabled,
+  ariaLabel,
 }: {
   stat: TrackerStat;
   color: string;
@@ -1783,13 +1814,17 @@ function StatButton({
   label?: string;
   className?: string;
   disabled?: boolean;
+  ariaLabel?: string;
 }) {
+  const visible = label ?? stat.shortLabel;
+  const name = ariaLabel ?? stat.label ?? visible;
   return (
     <button
       type="button"
       onClick={onTap}
       disabled={disabled}
-      title={label ?? stat.label ?? stat.shortLabel}
+      title={name}
+      aria-label={name}
       className={cn(
         "relative font-bold transition-all select-none active:scale-95 inline-flex items-center justify-center overflow-hidden min-w-0",
         compact ? BTN.compact : BTN.normal,
@@ -1799,8 +1834,8 @@ function StatButton({
       )}
       style={{ backgroundColor: color, color: textColorFor(color) }}
     >
-      <span className="block w-full truncate text-center leading-tight px-0.5">
-        {label ?? stat.shortLabel}
+      <span className="block w-full whitespace-normal break-words text-center leading-tight px-0.5">
+        {visible}
       </span>
       {flashing && (
         <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/20">
@@ -1848,16 +1883,17 @@ function TrackedScorePanel({
         <span className="text-muted-foreground shrink-0">·</span>
         <span
           className={cn(
-            "font-extrabold truncate",
+            "min-w-0 font-extrabold break-words",
             compact ? "text-xs" : "text-sm"
           )}
+          title={teamName}
         >
           {teamName}
         </span>
         {setPointHint ? (
           <>
             <span className="text-muted-foreground shrink-0">·</span>
-            <span className="font-semibold text-amber-500 shrink-0">{setPointHint}</span>
+            <span className="font-semibold text-amber-200 shrink-0">{setPointHint}</span>
           </>
         ) : null}
       </div>
@@ -1867,7 +1903,7 @@ function TrackedScorePanel({
           variant="outline"
           className={cn(
             "rounded-xl font-bold shrink-0",
-            compact ? "h-9 w-9 text-lg" : "h-11 w-11 text-xl"
+            "h-11 w-11 text-xl disabled:opacity-100"
           )}
           disabled={!canAdjust || busy || points <= 0}
           onClick={onDecrement}
@@ -1888,7 +1924,7 @@ function TrackedScorePanel({
           variant="outline"
           className={cn(
             "rounded-xl font-bold shrink-0",
-            compact ? "h-9 w-9 text-lg" : "h-11 w-11 text-xl"
+            "h-11 w-11 text-xl disabled:opacity-100"
           )}
           disabled={!canAdjust || busy}
           onClick={onIncrement}

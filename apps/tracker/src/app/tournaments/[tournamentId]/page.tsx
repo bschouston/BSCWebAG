@@ -261,7 +261,10 @@ export default function TournamentPage({
   return (
     <TrackerShell>
       <main className="max-w-3xl mx-auto p-6">
-        <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
+        <Link
+          href="/"
+          className="inline-flex min-h-11 items-center text-sm text-foreground hover:text-primary"
+        >
           ← Back
         </Link>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
@@ -275,7 +278,7 @@ export default function TournamentPage({
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              className="h-11 disabled:opacity-100"
               disabled={simulatingAll || upcomingCount === 0}
               title={
                 upcomingCount === 0
@@ -290,9 +293,13 @@ export default function TournamentPage({
         </div>
 
         {simMessage ? (
-          <p className="mb-3 text-sm text-emerald-700 dark:text-emerald-400">{simMessage}</p>
+          <p className="mb-3 text-sm font-semibold text-emerald-300">{simMessage}</p>
         ) : null}
-        {simError ? <p className="mb-3 text-sm text-destructive">{simError}</p> : null}
+        {simError ? (
+          <p className="mb-3 text-sm font-semibold text-red-200" role="alert">
+            {simError}
+          </p>
+        ) : null}
 
         {isTrackerAdmin ? (
           <Card className="mb-4">
@@ -306,8 +313,11 @@ export default function TournamentPage({
             </CardHeader>
             <CardContent className="space-y-3 max-w-sm">
               <div className="space-y-1">
-                <Label className="text-xs">New passcode (4 digits)</Label>
+                <Label htmlFor="tracker-new-passcode" className="text-sm">
+                  New passcode (4 digits)
+                </Label>
                 <Input
+                  id="tracker-new-passcode"
                   type="password"
                   inputMode="numeric"
                   maxLength={4}
@@ -315,16 +325,24 @@ export default function TournamentPage({
                   disabled={!passcodeEditable}
                   onChange={(e) => setNewPasscode(e.target.value.replace(/\D/g, ""))}
                   placeholder="••••"
+                  className="h-11"
                 />
               </div>
               <Button
+                className="h-11 disabled:opacity-100"
                 onClick={() => void savePasscode()}
                 disabled={!passcodeEditable || savingPasscode || newPasscode.length !== 4}
               >
                 {savingPasscode ? "Saving…" : hasPasscode ? "Reset passcode" : "Set passcode"}
               </Button>
-              {passcodeNotice ? <p className="text-sm text-emerald-700 dark:text-emerald-400">{passcodeNotice}</p> : null}
-              {passcodeError ? <p className="text-sm text-destructive">{passcodeError}</p> : null}
+              {passcodeNotice ? (
+                <p className="text-sm font-semibold text-emerald-300">{passcodeNotice}</p>
+              ) : null}
+              {passcodeError ? (
+                <p className="text-sm font-semibold text-red-200" role="alert">
+                  {passcodeError}
+                </p>
+              ) : null}
             </CardContent>
           </Card>
         ) : null}
@@ -333,7 +351,7 @@ export default function TournamentPage({
           {PHASE_FILTERS.map((p) => (
             <Button
               key={p.id}
-              size="sm"
+              className="h-11 disabled:opacity-100"
               variant={phaseFilter === p.id ? "default" : "outline"}
               onClick={() => setPhaseFilter(p.id)}
             >
@@ -346,10 +364,9 @@ export default function TournamentPage({
           {STATUS_FILTERS.map((s) => (
             <Button
               key={s}
-              size="sm"
+              className="h-11 capitalize disabled:opacity-100"
               variant={statusFilter === s ? "default" : "outline"}
               onClick={() => setStatusFilter(s)}
-              className="capitalize"
             >
               {s.replace("_", " ").toLowerCase()}
             </Button>
@@ -375,12 +392,12 @@ export default function TournamentPage({
               const setScoresLabel = formatSetScores(m.setScores);
               return (
                 <Link key={m.id} href={`/tournaments/${tournamentId}/matches/${m.id}`}>
-                  <Card className="hover:bg-muted/40 transition-colors">
-                    <CardContent className="py-4 flex items-center justify-between gap-3">
+                  <Card className="min-h-11 hover:bg-muted/40 transition-colors">
+                    <CardContent className="py-4 flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
                       <div className="min-w-0 flex-1">
-                        <div className="font-bold">
+                        <div className="font-bold break-words">
                           {isPlayoff && m.bracketMatchId ? (
-                            <span className="font-mono text-teal-700 dark:text-teal-400 mr-1.5">
+                            <span className="font-mono text-teal-300 mr-1.5">
                               {m.bracketMatchId}
                             </span>
                           ) : null}
@@ -388,13 +405,13 @@ export default function TournamentPage({
                           <span className="text-muted-foreground font-normal">vs</span>{" "}
                           {name(m.teamBId)}
                         </div>
-                        <div className="text-xs text-muted-foreground mt-0.5">
+                        <div className="text-sm text-muted-foreground mt-0.5">
                           {when ? <span className="mr-1.5">{when}</span> : null}
                           {m.courtNumber != null && (
                             <span className="mr-1.5">Court {m.courtNumber}</span>
                           )}
                           {isPlayoff ? (
-                            <span className="mr-1.5 font-medium text-teal-700 dark:text-teal-400">
+                            <span className="mr-1.5 font-medium text-teal-300">
                               Playoff
                             </span>
                           ) : null}
@@ -413,11 +430,11 @@ export default function TournamentPage({
                               {m.scoreA ?? 0}–{m.scoreB ?? 0}
                             </div>
                             {setScoresLabel ? (
-                              <div className="text-xs text-muted-foreground tabular-nums max-w-[11rem]">
+                              <div className="text-sm text-muted-foreground tabular-nums max-w-full break-words sm:max-w-[11rem]">
                                 {setScoresLabel}
                               </div>
                             ) : m.status === "IN_PROGRESS" && live ? (
-                              <div className="text-xs text-muted-foreground tabular-nums">
+                              <div className="text-sm text-muted-foreground tabular-nums">
                                 Set {set}: {live.a}–{live.b}
                               </div>
                             ) : null}
@@ -426,7 +443,7 @@ export default function TournamentPage({
                         {isTrackerAdmin && practice ? (
                           <Button
                             type="button"
-                            size="sm"
+                            className="h-11 disabled:opacity-100"
                             variant="outline"
                             disabled={!canSimulate || simulatingId === m.id || simulatingAll}
                             title={
@@ -472,12 +489,14 @@ export default function TournamentPage({
                 disabled={simulatingAll}
                 onChange={(e) => setSimulateTyped(e.target.value)}
                 placeholder="simulate"
+                className="h-11"
               />
             </div>
             <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
+                className="h-11 disabled:opacity-100"
                 disabled={simulatingAll}
                 onClick={() => setSimulateAllOpen(false)}
               >
@@ -485,6 +504,7 @@ export default function TournamentPage({
               </Button>
               <Button
                 type="button"
+                className="h-11 disabled:opacity-100"
                 disabled={!canConfirmSimulateAll}
                 onClick={() => void confirmSimulateAll()}
               >

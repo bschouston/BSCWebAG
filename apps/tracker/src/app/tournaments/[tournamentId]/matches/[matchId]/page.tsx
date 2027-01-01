@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { formatSetScores } from "@bsc/shared";
-import { Button, Card, CardContent } from "@bsc/ui";
+import { Button } from "@bsc/ui";
 import { TrackerShell } from "@/components/tracker-shell";
 import { profileCanManageTrackerSports, useAuth } from "@/lib/auth-context";
 
@@ -201,7 +201,7 @@ export default function MatchPage({
       <main className="max-w-2xl mx-auto p-6">
         <Link
           href={`/tournaments/${tournamentId}`}
-          className="text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex min-h-11 items-center text-sm text-foreground hover:text-primary"
         >
           ← Back to matches
         </Link>
@@ -229,52 +229,66 @@ export default function MatchPage({
           <div className="mb-6" />
         )}
 
-        <div className="grid grid-cols-2 gap-3 mb-4">
+        <div className="grid grid-cols-1 gap-3 mb-4 sm:grid-cols-2">
           {(["A", "B"] as const).map((key) => {
             const lock = locks[key];
             const heldByOther = !isCompleted && !!lock && lock.ownerUid !== myUid;
             const heldByMe = !isCompleted && !!lock && lock.ownerUid === myUid;
             const selected = teamKey === key;
             const name = teamName(key);
+            const statusLabel = isCompleted
+              ? selected
+                ? "Selected"
+                : "Tap to select"
+              : heldByMe
+                ? "Locked by you"
+                : heldByOther
+                  ? `Tracking: ${lock!.ownerName}`
+                  : "Available";
             return (
-              <Card
+              <button
                 key={key}
+                type="button"
                 onClick={() => void onSelectTeam(key)}
-                className={`cursor-pointer transition-colors ${
+                aria-pressed={selected}
+                aria-label={`${name}. ${statusLabel}`}
+                className={`min-h-11 rounded-xl border bg-card px-4 py-6 text-center text-foreground shadow-sm transition-colors ${
                   heldByOther
-                    ? "border-amber-500/40 bg-amber-500/5"
+                    ? "border-amber-300/40 bg-amber-500/10"
                     : selected
                       ? "border-primary bg-primary/10"
                       : "hover:bg-muted/40"
                 }`}
               >
-                <CardContent className="py-6 text-center space-y-2">
-                  <div className="font-extrabold text-lg">{name}</div>
-                  {isCompleted ? (
-                    <div className="text-xs text-muted-foreground">
-                      {selected ? "Selected" : "Tap to select"}
-                    </div>
-                  ) : heldByMe ? (
-                    <div className="text-xs font-semibold text-primary">Locked by you</div>
-                  ) : heldByOther ? (
-                    <div className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                      Tracking: {lock!.ownerName}
-                    </div>
-                  ) : (
-                    <div className="text-xs text-muted-foreground">Available</div>
-                  )}
-                </CardContent>
-              </Card>
+                <div className="font-extrabold text-lg break-words">{name}</div>
+                <div
+                  className={`mt-2 text-sm ${
+                    heldByMe
+                      ? "font-semibold text-primary"
+                      : heldByOther
+                        ? "font-semibold text-amber-100"
+                        : selected
+                          ? "font-semibold text-foreground"
+                          : "text-muted-foreground"
+                  }`}
+                >
+                  {statusLabel}
+                </div>
+              </button>
             );
           })}
         </div>
 
-        {error && <p className="text-sm text-destructive mb-3">{error}</p>}
+        {error && (
+          <p className="mb-3 text-sm font-semibold text-red-200" role="alert">
+            {error}
+          </p>
+        )}
 
         {isCompleted ? (
           <div className="flex flex-col gap-2">
             <Button
-              className="w-full h-12 text-base font-bold"
+              className="w-full h-12 text-base font-bold disabled:opacity-100"
               onClick={() => openCompleted("view")}
               disabled={!teamKey}
             >
@@ -283,7 +297,7 @@ export default function MatchPage({
             {canEditCompleted ? (
               <Button
                 variant="outline"
-                className="w-full h-12 text-base font-bold"
+                className="w-full h-12 text-base font-bold disabled:opacity-100"
                 onClick={() => openCompleted("edit")}
                 disabled={!teamKey}
               >
@@ -294,7 +308,7 @@ export default function MatchPage({
         ) : (
           <div className="flex flex-col gap-2">
             <Button
-              className="w-full h-12 text-base font-bold"
+              className="w-full h-12 text-base font-bold disabled:opacity-100"
               onClick={() => void start(false)}
               disabled={
                 !teamKey ||
@@ -306,7 +320,7 @@ export default function MatchPage({
             </Button>
             <Button
               variant="outline"
-              className="w-full h-12 text-base font-bold"
+              className="w-full h-12 text-base font-bold disabled:opacity-100"
               onClick={() => void start(true)}
               disabled={
                 busy ||

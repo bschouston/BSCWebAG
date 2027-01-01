@@ -412,13 +412,19 @@ export default function SportSettingsPage({
               {sportDef.name.toLowerCase()} tournaments. Existing tournaments keep their own copy.
             </p>
           </div>
-          <Button onClick={() => void save()} disabled={saving || busy || !!validationError} className="font-bold">
+          <Button
+            onClick={() => void save()}
+            disabled={saving || busy || !!validationError}
+            className="h-11 font-bold disabled:opacity-100"
+          >
             {saving ? "Saving…" : "Save settings"}
           </Button>
         </div>
 
         {(error || validationError) && (
-          <p className="text-sm text-destructive">{error ?? validationError}</p>
+          <p className="text-sm font-semibold text-red-200" role="alert">
+            {error ?? validationError}
+          </p>
         )}
         {notice && <p className="text-sm text-green-500">{notice}</p>}
         {signMismatchMessages.length > 0 && (
@@ -453,7 +459,7 @@ export default function SportSettingsPage({
                     key={s.key ?? `new-${i}`}
                     className={cn(
                       "rounded-xl border p-3 space-y-3",
-                      !s.enabled && "opacity-50"
+                      !s.enabled && "border-dashed bg-muted/40"
                     )}
                   >
                     <div className="flex flex-wrap items-center gap-2">
@@ -466,24 +472,46 @@ export default function SportSettingsPage({
                       <span className="font-mono text-[11px] text-muted-foreground">
                         {s.key ?? "(key auto-generated on save)"}
                       </span>
+                      {!s.enabled ? (
+                        <span className="text-xs font-semibold text-amber-100">Disabled</span>
+                      ) : null}
                       <div className="ml-auto flex items-center gap-1">
-                        <Button variant="ghost" size="icon" onClick={() => moveStat(i, -1)} disabled={i === 0} aria-label="Move up">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-11 w-11 disabled:opacity-100"
+                          onClick={() => moveStat(i, -1)}
+                          disabled={i === 0}
+                          aria-label={`Move ${s.label.trim() || "stat"} up`}
+                        >
                           <ArrowUp className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="icon" onClick={() => moveStat(i, 1)} disabled={i === stats.length - 1} aria-label="Move down">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-11 w-11 disabled:opacity-100"
+                          onClick={() => moveStat(i, 1)}
+                          disabled={i === stats.length - 1}
+                          aria-label={`Move ${s.label.trim() || "stat"} down`}
+                        >
                           <ArrowDown className="h-4 w-4" />
                         </Button>
                         {s.enabled ? (
                           <Button
                             variant="ghost"
                             size="icon"
+                            className="h-11 w-11 disabled:opacity-100"
                             onClick={() => void removeStat(i)}
-                            aria-label="Delete stat"
+                            aria-label={`Delete ${s.label.trim() || "stat"}`}
                           >
-                            <Trash2 className="h-4 w-4 text-destructive" />
+                            <Trash2 className="h-4 w-4 text-red-200" />
                           </Button>
                         ) : (
-                          <Button variant="outline" size="sm" onClick={() => updateStat(i, { enabled: true })}>
+                          <Button
+                            variant="outline"
+                            className="h-11 disabled:opacity-100"
+                            onClick={() => updateStat(i, { enabled: true })}
+                          >
                             Re-enable
                           </Button>
                         )}
@@ -492,29 +520,42 @@ export default function SportSettingsPage({
 
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       <div className="space-y-1">
-                        <Label className="text-xs">Label</Label>
+                        <Label htmlFor={`stat-${s.key ?? `new-${i}`}-label`} className="text-xs">
+                          Label
+                        </Label>
                         <Input
+                          id={`stat-${s.key ?? `new-${i}`}-label`}
                           value={s.label}
                           onChange={(e) => updateStat(i, { label: e.target.value })}
                           placeholder="e.g. Kill"
+                          className="h-11"
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs">Button label</Label>
+                        <Label htmlFor={`stat-${s.key ?? `new-${i}`}-short`} className="text-xs">
+                          Button label
+                        </Label>
                         <Input
+                          id={`stat-${s.key ?? `new-${i}`}-short`}
                           value={s.shortLabel}
                           onChange={(e) => updateStat(i, { shortLabel: e.target.value })}
                           placeholder="e.g. Kill"
                           maxLength={12}
+                          className="h-11"
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs">Category</Label>
+                        <Label htmlFor={`stat-${s.key ?? `new-${i}`}-category`} className="text-xs">
+                          Category
+                        </Label>
                         <Select
                           value={s.category}
                           onValueChange={(v) => updateStat(i, { category: v as StatCategory })}
                         >
-                          <SelectTrigger>
+                          <SelectTrigger
+                            id={`stat-${s.key ?? `new-${i}`}-category`}
+                            className="h-11 w-full data-[size=default]:h-11"
+                          >
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -527,12 +568,16 @@ export default function SportSettingsPage({
                         </Select>
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs">Fantasy Pts</Label>
+                        <Label htmlFor={`stat-${s.key ?? `new-${i}`}-points`} className="text-xs">
+                          Fantasy Pts
+                        </Label>
                         <Input
+                          id={`stat-${s.key ?? `new-${i}`}-points`}
                           type="number"
                           step="0.5"
                           value={Number.isFinite(s.points) ? s.points : ""}
                           onChange={(e) => updateStat(i, { points: Number(e.target.value) })}
+                          className="h-11"
                         />
                         {statHasSignMismatch(s) && (
                           <p className="text-xs text-[#8a6d00] dark:text-[#ffd700]">
@@ -574,7 +619,7 @@ export default function SportSettingsPage({
                   </div>
                 ))}
 
-                <Button variant="outline" onClick={addStat} className="w-full">
+                <Button variant="outline" onClick={addStat} className="h-11 w-full">
                   <Plus className="h-4 w-4 mr-1.5" /> Add stat
                 </Button>
               </CardContent>
@@ -590,13 +635,16 @@ export default function SportSettingsPage({
                 <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   {CATEGORY_ORDER.map((c) => (
                     <div key={c} className="space-y-1.5">
-                      <Label className="text-xs">{CATEGORY_LABELS[c]}</Label>
+                      <Label htmlFor={`color-${c}`} className="text-xs">
+                        {CATEGORY_LABELS[c]}
+                      </Label>
                       <div className="flex items-center gap-2">
                         <input
+                          id={`color-${c}`}
                           type="color"
                           value={colors[c]}
                           onChange={(e) => setColors({ ...colors, [c]: e.target.value })}
-                          className="h-9 w-12 rounded border bg-background cursor-pointer"
+                          className="h-11 w-14 rounded border bg-background cursor-pointer"
                         />
                         <span className="font-mono text-xs text-muted-foreground">{colors[c]}</span>
                       </div>
@@ -622,7 +670,7 @@ export default function SportSettingsPage({
                         setGridColumns(cols);
                       }}
                       className={cn(
-                        "rounded-xl border px-5 py-3 text-sm font-semibold transition-colors",
+                        "min-h-11 rounded-xl border px-5 py-3 text-sm font-semibold transition-colors",
                         playerLayout === "grid" && gridColumns === cols
                           ? "border-primary bg-primary/10 text-primary"
                           : "hover:bg-muted/60"
@@ -637,7 +685,7 @@ export default function SportSettingsPage({
                   <button
                     onClick={() => setPlayerLayout("rows")}
                     className={cn(
-                      "rounded-xl border px-5 py-3 text-sm font-semibold transition-colors",
+                      "min-h-11 rounded-xl border px-5 py-3 text-sm font-semibold transition-colors",
                       playerLayout === "rows"
                         ? "border-primary bg-primary/10 text-primary"
                         : "hover:bg-muted/60"
@@ -744,12 +792,16 @@ function RuleInput({
 }) {
   return (
     <div className="space-y-1">
-      <Label className="text-xs">{label}</Label>
+      <Label htmlFor={`rule-${label.replace(/\s+/g, "-").toLowerCase()}`} className="text-xs">
+        {label}
+      </Label>
       <Input
+        id={`rule-${label.replace(/\s+/g, "-").toLowerCase()}`}
         type="number"
         min={1}
         value={value}
         onChange={(e) => onChange(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+        className="h-11"
       />
     </div>
   );
@@ -766,8 +818,11 @@ function CapInput({
 }) {
   return (
     <div className="space-y-1">
-      <Label className="text-xs">{label}</Label>
+      <Label htmlFor={`rule-${label.replace(/\s+/g, "-").toLowerCase()}`} className="text-xs">
+        {label}
+      </Label>
       <Input
+        id={`rule-${label.replace(/\s+/g, "-").toLowerCase()}`}
         type="number"
         min={1}
         placeholder="None"
@@ -776,6 +831,7 @@ function CapInput({
           const raw = e.target.value.trim();
           onChange(raw ? Math.max(1, Math.floor(Number(raw) || 1)) : null);
         }}
+        className="h-11"
       />
     </div>
   );

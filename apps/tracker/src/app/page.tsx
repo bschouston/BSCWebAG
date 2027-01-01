@@ -66,10 +66,10 @@ export default function Home() {
           Your account does not have the <strong className="text-foreground">TRACKER</strong> role.
         </p>
         <div className="flex gap-3">
-          <Button variant="outline" asChild>
+          <Button variant="outline" className="h-11" asChild>
             <a href={process.env.NEXT_PUBLIC_WEB_URL ?? "http://localhost:3000"}>Go to website</a>
           </Button>
-          <Button onClick={() => void signOut()}>Sign out</Button>
+          <Button className="h-11" onClick={() => void signOut()}>Sign out</Button>
         </div>
       </main>
     );
@@ -89,7 +89,11 @@ export default function Home() {
           <Card>
             <CardContent className="py-8 text-center space-y-4">
               <p className="text-foreground">{loadError}</p>
-              <Button variant="outline" onClick={() => setRetryNonce((n) => n + 1)}>
+              <Button
+                variant="outline"
+                className="h-11 min-h-11 disabled:opacity-100"
+                onClick={() => setRetryNonce((n) => n + 1)}
+              >
                 Retry
               </Button>
             </CardContent>
@@ -104,10 +108,10 @@ export default function Home() {
           <div className="grid gap-3">
             {active.map((t) => (
               <Link key={t.id} href={`/tournaments/${t.id}`}>
-                <Card className="hover:bg-muted/40 transition-colors">
+                <Card className="min-h-11 hover:bg-muted/40 transition-colors">
                   <CardContent className="py-4">
-                    <div className="font-bold text-lg">{t.name}</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">
+                    <div className="font-bold text-lg break-words">{t.name}</div>
+                    <div className="text-sm text-muted-foreground mt-0.5 break-words">
                       Tracker: {t.statTrackerId}
                       {t.practice ? " · Practice" : ""}
                     </div>

@@ -48,32 +48,48 @@ export default function LoginPage() {
           <CardDescription>Sign in with your tablet email and password.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>Email</Label>
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="h-11"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Password</Label>
-            <Input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="h-11"
-            />
-          </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <Button
-            className="w-full h-11 font-bold"
-            onClick={signInEmail}
-            disabled={loading || !email.trim() || !password}
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!loading && email.trim() && password) void signInEmail();
+            }}
           >
-            {loading ? "Signing in…" : "Sign in"}
-          </Button>
+            <div className="space-y-1.5">
+              <Label htmlFor="tracker-login-email">Email</Label>
+              <Input
+                id="tracker-login-email"
+                type="email"
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="h-11"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="tracker-login-password">Password</Label>
+              <Input
+                id="tracker-login-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="h-11"
+              />
+            </div>
+            {error && (
+              <p className="text-sm font-semibold text-red-200" role="alert">
+                {error}
+              </p>
+            )}
+            <Button
+              type="submit"
+              className="w-full h-11 font-bold disabled:opacity-100"
+              disabled={loading || !email.trim() || !password}
+            >
+              {loading ? "Signing in…" : "Sign in"}
+            </Button>
+          </form>
         </CardContent>
       </Card>
     </main>

@@ -37,14 +37,15 @@ function NavLinks({
             href={href}
             onClick={onNavigate}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
+              "flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
               active
                 ? "bg-primary/10 text-primary"
                 : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
             )}
+            title={t.name}
           >
             <Trophy className="h-4 w-4 shrink-0" />
-            <span className="truncate">{t.name}</span>
+            <span className="min-w-0 break-words">{t.name}</span>
           </Link>
         );
       })}
@@ -58,7 +59,7 @@ function NavLinks({
             href="/settings"
             onClick={onNavigate}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
+              "flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
               pathname === "/settings"
                 ? "bg-primary/10 text-primary"
                 : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -75,14 +76,15 @@ function NavLinks({
                 href={href}
                 onClick={onNavigate}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
+                  "flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
                   pathname === href
                     ? "bg-primary/10 text-primary"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 )}
+                title={s.name}
               >
-                <Settings className="h-4 w-4" />
-                {s.name}
+                <Settings className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 break-words">{s.name}</span>
               </Link>
             );
           })}
@@ -168,11 +170,10 @@ export function TrackerShell({ children }: { children: React.ReactNode }) {
         <div className="text-lg font-extrabold tracking-tight px-3">BSC Tracker</div>
         {loadError ? (
           <div className="rounded-lg border border-destructive/40 bg-card px-3 py-2 text-sm text-foreground">
-            <p>{loadError}</p>
+            <p className="text-foreground">{loadError}</p>
             <Button
               variant="outline"
-              size="sm"
-              className="mt-2 w-full"
+              className="mt-2 h-11 w-full disabled:opacity-100"
               onClick={() => setRetryNonce((n) => n + 1)}
             >
               Retry
@@ -184,7 +185,7 @@ export function TrackerShell({ children }: { children: React.ReactNode }) {
         <div className="mt-auto">
           <Button
             variant="outline"
-            className="w-full"
+            className="h-11 w-full"
             onClick={() => confirmUnsavedLeave(() => void signOut())}
           >
             Sign out
@@ -193,27 +194,38 @@ export function TrackerShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="md:hidden sticky top-0 z-40 flex items-center justify-between border-b bg-background/95 backdrop-blur px-3 py-2">
-        <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label="Open menu">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-11 w-11"
+          onClick={() => setOpen(true)}
+          aria-label="Open menu"
+        >
           <Menu className="h-5 w-5" />
         </Button>
         <div className="text-sm font-extrabold tracking-tight">BSC Tracker</div>
-        <div className="w-9" />
+        <div className="w-11" />
       </div>
       {open && (
         <div className="md:hidden fixed inset-0 z-50 bg-background/95 backdrop-blur-sm p-4">
           <div className="flex items-center justify-between mb-4">
             <div className="text-lg font-extrabold tracking-tight">BSC Tracker</div>
-            <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="Close menu">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-11 w-11"
+              onClick={() => setOpen(false)}
+              aria-label="Close menu"
+            >
               <X className="h-5 w-5" />
             </Button>
           </div>
           {loadError ? (
             <div className="rounded-lg border border-destructive/40 bg-card px-3 py-2 text-sm text-foreground">
-              <p>{loadError}</p>
+              <p className="text-foreground">{loadError}</p>
               <Button
                 variant="outline"
-                size="sm"
-                className="mt-2 w-full"
+                className="mt-2 h-11 w-full disabled:opacity-100"
                 onClick={() => setRetryNonce((n) => n + 1)}
               >
                 Retry
@@ -229,7 +241,7 @@ export function TrackerShell({ children }: { children: React.ReactNode }) {
           )}
           <Button
             variant="outline"
-            className="w-full mt-6"
+            className="h-11 w-full mt-6"
             onClick={() => confirmUnsavedLeave(() => void signOut())}
           >
             Sign out

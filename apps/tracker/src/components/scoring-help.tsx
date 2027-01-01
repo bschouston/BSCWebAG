@@ -4,7 +4,11 @@ import { SCORING_HELP, type EngineSummary } from "@bsc/shared";
 export function ScoringEngineInfo({ engine, error }: { engine: EngineSummary | null | undefined; error?: string | null }) {
   if (engine === undefined) return null;
   if (!engine) {
-    return <p className="text-sm text-destructive">{error ?? "This tracker has no scoring engine, so it can't be used."}</p>;
+    return (
+      <p className="text-sm font-semibold text-red-200" role="alert">
+        {error ?? "This tracker has no scoring engine, so it can't be used."}
+      </p>
+    );
   }
   return (
     <p className="text-sm text-muted-foreground">
